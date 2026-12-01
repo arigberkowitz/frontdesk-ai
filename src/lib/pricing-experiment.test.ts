@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { listedMonthlyPricesPhrase } from "@/config/plans";
 import {
   assignPricingVariants,
   hash32,
@@ -72,7 +73,7 @@ describe("pricing experiment copy", () => {
 
   it("uses the house phrase and the real prices in the variant, without hype", () => {
     expect(PRICING_HEADLINE_COPY.variant.title).toBe("One flat monthly price");
-    expect(PRICING_HEADLINE_COPY.variant.sub).toContain("$199, $399, or $599");
+    expect(PRICING_HEADLINE_COPY.variant.sub).toContain(listedMonthlyPricesPhrase());
     expect(PRICING_HEADLINE_COPY.variant.sub.toLowerCase()).not.toMatch(
       /unlock|game-?changer|incredible|transform/i,
     );

@@ -1,4 +1,4 @@
-import { PLANS, type PlanKey } from "@/config/plans";
+import { PLANS, YEARLY_MONTHS_CHARGED, type PlanKey } from "@/config/plans";
 
 
 export type BillingInterval = "month" | "year";
@@ -32,10 +32,10 @@ export function planFromPriceId(priceId: string | null | undefined): PlanKey | n
   return null;
 }
 
-/** Yearly = 10 months' price. */
+/** Yearly = YEARLY_MONTHS_CHARGED months' price (two months free). */
 export function intervalPriceCents(plan: PlanKey, interval: BillingInterval): number {
   const m = PLANS[plan].monthlyPriceCents;
-  return interval === "year" ? m * 10 : m;
+  return interval === "year" ? m * YEARLY_MONTHS_CHARGED : m;
 }
 
 /** The slice of the Stripe client this module needs — keeps it unit-testable. */

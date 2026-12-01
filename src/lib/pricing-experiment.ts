@@ -1,3 +1,5 @@
+import { listedMonthlyPricesPhrase } from "@/config/plans";
+
 /**
  * Pure assignment and copy for the pricing-section A/B test.
  *
@@ -18,8 +20,8 @@ export const PRICING_HIGHLIGHT_KEY = "pricing-highlight";
  * Current headline and the one alternative we are testing.
  *
  * Variant copy follows the house rules: plain words, the real prices, and
- * "one flat monthly price". Prices and plan features stay $199 / $399 / $599
- * and are not changed by the experiment.
+ * "one flat monthly price". Prices come from listedMonthlyPricesPhrase() so a
+ * list-price change in plans.ts updates this copy too. Features are not part of the test.
  *
  * The subhead is the sentence before the optional tax clause and the
  * "Questions?" link, which stay the same on both variants.
@@ -36,7 +38,7 @@ export const PRICING_HEADLINE_COPY: Record<
   },
   variant: {
     title: "One flat monthly price",
-    sub: "Two weeks free, no card. Then $199, $399, or $599 a month per location, and no setup fee — ever",
+    sub: `Two weeks free, no card. Then ${listedMonthlyPricesPhrase()} a month per location, and no setup fee — ever`,
   },
 };
 

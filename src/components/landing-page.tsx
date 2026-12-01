@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { DemoCall } from "@/components/demo-call";
 import { TrustSection } from "@/components/landing/trust-section";
 import { PricingCtaButton } from "@/components/landing/pricing-cta-button";
-import { planList, minutesLabel, minutesFaqLine, MINUTE_CAP_GRACE_PCT } from "@/config/plans";
+import { planList, minutesLabel, minutesFaqLine, MINUTE_CAP_GRACE_PCT, YEARLY_MONTHS_CHARGED, yearlyCompareAtCents } from "@/config/plans";
 import { formatCurrencyCents, formatPhone } from "@/lib/format";
 import { env } from "@/lib/env";
 import { PricingExperimentBeacon } from "@/components/pricing-experiment-beacon";
@@ -415,11 +415,11 @@ export function LandingPage({
                     </p>
                     <p className="mt-3 hidden items-baseline gap-1 group-has-[#billing-yearly:checked]/billing:flex">
                       <span className="font-heading text-4xl font-semibold tracking-tight">
-                        {formatCurrencyCents(plan.monthlyPriceCents * 10)}
+                        {formatCurrencyCents(plan.monthlyPriceCents * YEARLY_MONTHS_CHARGED)}
                       </span>
                       <span className="text-sm text-muted-foreground">/yr</span>
                       <span className="ml-1 text-xs text-muted-foreground line-through">
-                        {formatCurrencyCents(plan.monthlyPriceCents * 12)}
+                        {formatCurrencyCents(yearlyCompareAtCents(plan))}
                       </span>
                     </p>
                     {env.STRIPE_AUTOMATIC_TAX ? (
