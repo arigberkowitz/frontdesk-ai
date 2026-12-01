@@ -20,6 +20,8 @@ everything it knows, and nothing goes live until you approve it.
 
 ## What it costs
 
+<!-- Keep this table in lockstep with src/config/plans.ts (checked by src/config/plans.test.ts). -->
+
 | Plan | Monthly | One-time setup |
 | --- | --- | --- |
 | Missed-Call Rescue | $199 | None |

@@ -136,6 +136,9 @@ export const PRO_EXTRAS: readonly string[] = [
   "review requests",
 ];
 
+/** Yearly is this many months' price — two months free. */
+export const YEARLY_MONTHS_CHARGED = 10;
+
 export const DEFAULT_PLAN: PlanKey = "pro";
 export const TRIAL_DAYS = 14;
 
@@ -187,6 +190,25 @@ export function minutesLabel(plan: Plan): string {
 
 /** The plans a customer can actually see and buy. */
 export const planList = (): Plan[] => Object.values(PLANS).filter((p) => p.listed);
+
+/** The yearly "was" amount (12 months at the monthly rate) shown crossed out. */
+export function yearlyCompareAtCents(plan: Plan): number {
+  return plan.monthlyPriceCents * 12;
+}
+
+/** Whole-dollar USD for list prices, e.g. "$199" or "$1,990". */
+function usdWhole(cents: number): string {
+  return `$${(cents / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+}
+
+/** e.g. "$199, $399, or $599" — marketing copy stays in lockstep with PLANS. */
+export function listedMonthlyPricesPhrase(): string {
+  const amounts = planList().map((p) => usdWhole(p.monthlyPriceCents));
+  if (amounts.length === 0) return "";
+  if (amounts.length === 1) return amounts[0]!;
+  if (amounts.length === 2) return `${amounts[0]} or ${amounts[1]}`;
+  return `${amounts.slice(0, -1).join(", ")}, or ${amounts.at(-1)}`;
+}
 
 /** e.g. "Missed-Call Rescue covers 200 minutes a month, Starter 500, and Pro up to 2,500 (fair use)." */
 export function minutesFaqLine(plans: Plan[] = planList()): string {

@@ -13,6 +13,7 @@
  */
 import { config } from "dotenv";
 import postgres from "postgres";
+import { PLANS } from "../src/config/plans";
 
 config({ path: ".env.local" });
 
@@ -170,7 +171,7 @@ const CLIENTS: DemoClient[] = [
       { q: "What are your hours?", a: "Monday to Friday 9 to 5, and Saturdays 9 to 1. Closed Sundays." },
     ],
     specs: DENTAL_SPECS,
-    subscription: { plan: "pro", monthlyCents: 45000, setupCents: 100000, status: "active" },
+    subscription: { plan: "pro", monthlyCents: PLANS.pro.monthlyPriceCents, setupCents: PLANS.pro.setupFeeCents, status: "active" },
   },
   {
     name: "Fade Factory",
@@ -203,7 +204,7 @@ const CLIENTS: DemoClient[] = [
       { q: "What are your hours?", a: "Tuesday to Saturday — closed Sundays and Mondays." },
     ],
     specs: BARBER_SPECS,
-    subscription: { plan: "starter", monthlyCents: 30000, setupCents: 75000, status: "trialing" },
+    subscription: { plan: "starter", monthlyCents: PLANS.starter.monthlyPriceCents, setupCents: PLANS.starter.setupFeeCents, status: "trialing" },
   },
 ];
 
