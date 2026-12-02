@@ -9,7 +9,8 @@ import { toE164, formatPhone } from "@/lib/format";
 import { consumeAttempt, formatRetryAfter } from "@/lib/rate-limit";
 import { WAF_RATE_LIMIT_IDS, wafRateLimited } from "@/lib/waf-rate-limit";
 import { logger } from "@/lib/logger";
-import { DEFAULT_AGENT_NAME } from "@/lib/prompt";
+import { DEFAULT_AGENT_NAME, withRequiredDisclosure } from "@/lib/prompt";
+import { ownerCallablePhoneKeys, phoneKey } from "@/lib/owner-phones";
 import { outboundAgent, placeCallErrorMessage } from "@/lib/retell-outbound";
 import { type ActionState } from "./types";
 
@@ -74,6 +75,22 @@ export async function callMeNowAction(
     return { ok: false, error: "That's your AI's own number — it can't call itself." };
   }
 
+  // The number is typed into a form, so without this the button could place an
+  // AI call to ANY phone in the country — a robocall to a stranger, and it
+  // skipped every consent check. It may only ring a number the business has on
+  // file as its own: the alert phone, its alert roster, or its staff.
+  const allowed = await ownerCallablePhoneKeys(client);
+  if (!allowed.has(phoneKey(to))) {
+    return {
+      ok: false,
+      fieldErrors: {
+        phone: [
+          "For safety, this can only call a number saved in your settings (your alert phone, an alert contact, or a staff member). Add it there first.",
+        ],
+      },
+    };
+  }
+
   if (await wafRateLimited(WAF_RATE_LIMIT_IDS.callMe, { rateLimitKey: `call-me:${clientId}` })) {
     return { ok: false, error: "That's a few test calls in a row — try again in a few minutes." };
   }
@@ -89,9 +106,13 @@ export async function callMeNowAction(
   // The prompt is written for answering. Without this the AI would open a
   // call it just PLACED with "thanks for calling" — so the first line says
   // what's actually happening, and invites the owner to play the customer.
-  const beginMessage =
-    `Hi, it's ${agentName} from ${client.name}. You asked me to give you a call so you could hear how I sound. ` +
-    `Go ahead and try me — ask me anything a customer might.`;
+  // An AI placing a call says so in its first sentence, and the recording
+  // notice rides along when recording is on — same guarantee as inbound.
+  const beginMessage = withRequiredDisclosure(
+    `Hi, it's ${agentName} from ${client.name}, the AI assistant. You asked me to give you a call so you could hear how I sound. ` +
+      `Go ahead and try me — ask me anything a customer might.`,
+    { businessName: client.name, recording: client.recordingDisclosureEnabled },
+  );
 
   try {
     const call = await getRetellClient().call.createPhoneCall({

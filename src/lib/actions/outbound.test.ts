@@ -11,7 +11,9 @@ const m = vi.hoisted(() => ({
   client: null as Record<string, unknown> | null,
   lead: null as Record<string, unknown> | null,
   createReminder: vi.fn(async () => ({})),
+  optedOut: false,
 }));
+vi.mock("@/lib/data/sms-optouts", () => ({ isOptedOut: async () => m.optedOut, normalizePhone: (p: string) => p }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/data/audit", () => ({ audit: vi.fn(async () => {}) }));
@@ -66,6 +68,7 @@ beforeEach(() => {
   m.retellConfigured = true;
   m.withinHours = true;
   m.hasPlan = true;
+  m.optedOut = false;
   m.lead = { id: LEAD_ID, phone: "(415) 555-0142", name: "Alex Rivera", service: "Consult", reason: null };
   m.client = {
     id: CLIENT_ID,
@@ -110,5 +113,33 @@ describe("callLeadWithAiAction", () => {
     const r = await callLeadWithAiAction({ ok: false }, form());
     expect(r.ok).toBe(true);
     expect(m.createPhoneCall).toHaveBeenCalledOnce();
+  });
+
+  it("never calls someone who opted out (STOP or a plain-language request)", async () => {
+    m.env.MISSED_CALL_AI_CALLBACKS = true;
+    m.optedOut = true;
+    const r = await callLeadWithAiAction({ ok: false }, form());
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/asked us to stop/);
+    expect(m.createPhoneCall).not.toHaveBeenCalled();
+    expect(m.createReminder).not.toHaveBeenCalled();
+  });
+
+  it("never calls a number on the business's blocked list", async () => {
+    m.env.MISSED_CALL_AI_CALLBACKS = true;
+    (m.client as Record<string, unknown>).setupFlags = { blockedNumbers: ["+14155550142"] };
+    const r = await callLeadWithAiAction({ ok: false }, form());
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/blocked list/);
+    expect(m.createPhoneCall).not.toHaveBeenCalled();
+  });
+
+  it("opens with the AI disclosure", async () => {
+    m.env.MISSED_CALL_AI_CALLBACKS = true;
+    await callLeadWithAiAction({ ok: false }, form());
+    const arg = m.createPhoneCall.mock.calls[0][0] as {
+      agent_override: { retell_llm: { begin_message: string } };
+    };
+    expect(arg.agent_override.retell_llm.begin_message).toMatch(/AI assistant/);
   });
 });

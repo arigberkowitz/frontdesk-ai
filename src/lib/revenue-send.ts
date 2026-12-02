@@ -11,7 +11,7 @@ import { isOptedOut } from "@/lib/data/sms-optouts";
 import { getCustomerLanguage } from "@/lib/data/customer-languages";
 import { getConsentedPhones, isConsented, type ConsentPurpose } from "@/lib/data/sms-consents";
 import type { TextHistory } from "@/lib/data/revenue-texts";
-import { inSendWindow, phoneKey, recipientSkipReason, type SkipReason } from "@/lib/revenue-texts";
+import { inSendWindow, localDayKey, MARKETING_TEXT_KINDS, phoneKey, recipientSkipReason, type SkipReason } from "@/lib/revenue-texts";
 
 /**
  * The one way a Pro revenue text leaves. Every feature builds its list of
@@ -118,6 +118,9 @@ export async function sendRevenueTexts(
         consented: isConsented(consented, r.phone),
         lastCappedTextAt: key ? (opts.history.lastCapped.get(key) ?? null) : null,
         sentTodayByClient: opts.history.sentLast24h,
+        // "A couple a month": the cap only governs the follow-up text kinds.
+        marketingTexts30d:
+          key && MARKETING_TEXT_KINDS.includes(opts.kind) ? (opts.history.marketingCount.get(key) ?? 0) : 0,
       },
       now,
     );
@@ -136,8 +139,16 @@ export async function sendRevenueTexts(
     const res = await notifier.sendSms({
       to: r.phone.trim(),
       body,
+      // One text per person, per kind, per local day: a double-fired cron can't repeat it.
+      idempotencyKey: key ? `revenue:${opts.kind}:${client.id}:${key}:${localDayKey(now, client.timezone)}` : undefined,
       log: { clientId: client.id, kind: opts.kind, appointmentId: r.appointmentId ?? null, leadId: r.leadId ?? null },
     });
+    // Another run (an overlapping or retried cron) already claimed this exact
+    // text: it is theirs to send. Not an outage — carry on with the next person.
+    if (res.duplicate) {
+      out.skipped.recently_texted = (out.skipped.recently_texted ?? 0) + 1;
+      continue;
+    }
     if (res.skipped) {
       // Not configured, suspended or texting switched off: nothing was sent and
       // nothing will be this run. Logged, and the people stay eligible.
@@ -145,7 +156,12 @@ export async function sendRevenueTexts(
       logger.warn("revenue_texts.provider_unavailable", { clientId: client.id, kind: opts.kind, error: res.error });
       break;
     }
-    if (key) opts.history.lastCapped.set(key, now);
+    if (key) {
+      opts.history.lastCapped.set(key, now);
+      if (MARKETING_TEXT_KINDS.includes(opts.kind)) {
+        opts.history.marketingCount.set(key, (opts.history.marketingCount.get(key) ?? 0) + 1);
+      }
+    }
     opts.history.sentLast24h += 1;
     await r.onAttempt?.(res);
     if (!res.ok) {

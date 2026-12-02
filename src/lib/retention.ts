@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { calls, clients, webhookEvents } from "@/db/schema";
 import { audit } from "@/lib/data/audit";
 import { logger } from "@/lib/logger";
+import { purgeOldSmsClaims } from "@/lib/data/sms-claims";
 
 /**
  * Retention purge — the last privacy-policy promise that was only words.
@@ -32,6 +33,8 @@ import { logger } from "@/lib/logger";
  *     nulled on active accounts too. Structured transcript, summary, outcome,
  *     and recording pointer stay. Without this sweep, every call's leftover
  *     raw blob sat forever and would fill a 1 GB free database.
+ *  4. Scheduled-text idempotency claims older than the cron windows are
+ *     dropped so the claims table cannot grow without bound.
  *
  * Vendor copies (Retell recordings, Twilio message logs) are governed by
  * their own retention settings — this job removes OUR copies and pointers.
@@ -138,6 +141,9 @@ export async function runRetention(now = new Date()): Promise<RetentionResult> {
     .set({ rawPayload: null })
     .where(and(lt(calls.createdAt, callCutoff), isNotNull(calls.rawPayload)))
     .returning({ id: calls.id });
+
+  // Sweep 4: scheduled-text claims only need to outlive the cron windows.
+  await purgeOldSmsClaims();
 
   const result: RetentionResult = {
     clientsPurged: purgeable.length,

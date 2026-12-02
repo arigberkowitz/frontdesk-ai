@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Retell webhook → which owner alert a terminal call event produces.
@@ -17,7 +17,8 @@ vi.mock("@/lib/data/webhook-events", () => ({
 }));
 const CLIENT = { id: "client-1", name: "Biz", timezone: "America/New_York", businessHours: null, setupFlags: {} };
 vi.mock("@/lib/data/clients", () => ({ getClientByRetellAgentId: async () => CLIENT }));
-vi.mock("@/lib/data/calls", () => ({ upsertCallByRetellId: async () => ({ id: "call-db-1" }) }));
+const upsertCall = vi.fn(async (..._a: unknown[]) => ({ id: "call-db-1" }));
+vi.mock("@/lib/data/calls", () => ({ upsertCallByRetellId: (...a: unknown[]) => upsertCall(...a) }));
 const state = { appt: null as object | null, lead: null as object | null };
 vi.mock("@/db", () => ({
   db: {
@@ -130,6 +131,30 @@ describe("retell webhook alerts", () => {
     state.lead = { id: "lead-1" };
     await run("call_analyzed", { transcript: "Agent: Hi, calling back", metadata: { direction: "outbound" } });
     expect(sendCallRecap).not.toHaveBeenCalled();
+  });
+});
+
+describe("recording notice off → no recording kept (CA two-party consent)", () => {
+  const saved = (CLIENT as Record<string, unknown>).recordingDisclosureEnabled;
+  afterEach(() => {
+    (CLIENT as Record<string, unknown>).recordingDisclosureEnabled = saved;
+  });
+  const valuesOf = () => upsertCall.mock.calls.at(-1)![0] as { recordingUrl: string | null; rawPayload: { call: { recording_url?: string | null } } };
+
+  it("keeps the recording link when the notice is on", async () => {
+    (CLIENT as Record<string, unknown>).recordingDisclosureEnabled = true;
+    await run("call_analyzed", { transcript: "User: hi", recording_url: "https://r.test/a.wav" });
+    expect(valuesOf().recordingUrl).toBe("https://r.test/a.wav");
+    // Slim raw payloads never store recording URLs; the structured column is the pointer.
+    expect(valuesOf().rawPayload.call).not.toHaveProperty("recording_url");
+  });
+
+  it("drops the recording link (and the copy in the stored payload) when the notice is off", async () => {
+    (CLIENT as Record<string, unknown>).recordingDisclosureEnabled = false;
+    await run("call_analyzed", { transcript: "User: hi", recording_url: "https://r.test/a.wav" });
+    expect(valuesOf().recordingUrl).toBeNull();
+    // Combined with payload slimming: recording URLs are omitted from raw_payload entirely.
+    expect(valuesOf().rawPayload.call).not.toHaveProperty("recording_url");
   });
 });
 

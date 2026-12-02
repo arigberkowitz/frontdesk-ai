@@ -58,6 +58,19 @@ describe("who may get a revenue text", () => {
     expect(recipientSkipReason({ ...ok, lastCappedTextAt: twoDays }, NOW)).toBe("recently_texted");
     expect(recipientSkipReason({ ...ok, lastCappedTextAt: fourDays }, NOW)).toBeNull();
   });
+  it('enforces the "couple a month" promise: at most 2 follow-up texts per person per 30 days', () => {
+    expect(recipientSkipReason({ ...ok, marketingTexts30d: 0 }, NOW)).toBeNull();
+    expect(recipientSkipReason({ ...ok, marketingTexts30d: 1 }, NOW)).toBeNull();
+    expect(recipientSkipReason({ ...ok, marketingTexts30d: 2 }, NOW)).toBe("monthly_cap");
+    expect(recipientSkipReason({ ...ok, marketingTexts30d: 5 }, NOW)).toBe("monthly_cap");
+  });
+  it("atMarketingCap: 0 and 1 texts are under the cap, 2 is the cap", async () => {
+    const { atMarketingCap } = await import("./revenue-texts");
+    expect([0, 1, 2, 3].map(atMarketingCap)).toEqual([false, false, true, true]);
+  });
+  it("doesn't apply the monthly cap when the facts leave it unset (non-follow-up kinds)", () => {
+    expect(recipientSkipReason({ ...ok }, NOW)).toBeNull();
+  });
   it("stops a business at its daily ceiling", () => {
     expect(recipientSkipReason({ ...ok, sentTodayByClient: 50 }, NOW)).toBe("daily_cap");
   });

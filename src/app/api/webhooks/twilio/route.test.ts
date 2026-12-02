@@ -141,6 +141,23 @@ describe("Twilio inbound webhook", () => {
     expect(sendEmail).not.toHaveBeenCalled();
   });
 
+  it.each(["Please stop texting me", "don't text me again", "take me off your list", "basta", "No más mensajes", "dejen de escribirme"])(
+    "plain-language opt-out %j records an opt-out, stays silent and is filed as opt_out",
+    async (body) => {
+      const res = await POST(twilioRequest(inbound(body)));
+      expect(recordOptOut).toHaveBeenCalledTimes(1);
+      expect(recordOptOut).toHaveBeenCalledWith("+14155550100", "stop", null);
+      expect(storeInboundMessage.mock.calls[0][0]).toMatchObject({ kind: "opt_out", body });
+      expect(await res.text()).toBe('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
+    },
+  );
+
+  it("an ordinary reply that merely contains 'stop' or 'cancel' wording about an appointment is not an opt-out", async () => {
+    await POST(twilioRequest(inbound("I'll stop by at 3pm, thanks")));
+    await POST(twilioRequest(inbound("Quiero cancelar mi cita")));
+    expect(recordOptOut).not.toHaveBeenCalled();
+  });
+
   it("STOP still opts out even when the inbox can't attribute the message", async () => {
     storeInboundMessage.mockResolvedValue({ owner: null, isNew: true });
     await POST(twilioRequest(inbound("stop texting me please")));
