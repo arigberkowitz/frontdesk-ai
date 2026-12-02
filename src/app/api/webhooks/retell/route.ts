@@ -10,6 +10,7 @@ import { upsertCallByRetellId } from "@/lib/data/calls";
 import { analyzeCall } from "@/lib/call-health";
 import { isBlocked, normalizeForBlock } from "@/lib/spam";
 import { recordTurnedAway, screenInboundCall } from "@/lib/data/inbound-screen";
+import { getReturningCallerVariables } from "@/lib/data/callers";
 import { claimInboundForwardingTest, forwardingTestStore } from "@/lib/data/forwarding-test";
 import { claimInboundTestCall } from "@/lib/forwarding-test";
 import { notifyOwnerCallProblem } from "@/lib/notify";
@@ -23,6 +24,7 @@ import {
 } from "@/lib/data/webhook-events";
 import { isAfterHours } from "@/lib/hours-util";
 import { logger } from "@/lib/logger";
+import type { ReturningCallerVariables } from "@/lib/returning-caller";
 import { slimRetellPayload } from "@/lib/retell-payload";
 import { emitWebhook } from "@/lib/webhooks-emit";
 
@@ -92,11 +94,27 @@ async function handleInbound(payload: RetellWebhook): Promise<Response> {
         if (isTest) {
           return { clientId: null, screen: { reject: true, reason: "blocked" as const }, forwardingTest: true };
         }
-        return screenInboundCall({
+        const screened = await screenInboundCall({
           agentId: info.agent_id,
           toNumber: info.to_number,
           fromNumber: info.from_number,
         });
+        // Returning caller: while the line is still ringing, tell the agent who
+        // this probably is ("Hi Sam, are you calling about Tuesday's
+        // appointment?"). Only for calls we're answering, and best effort: a
+        // failed lookup is "no recognition", never a dropped call.
+        let variables: ReturningCallerVariables | null = null;
+        if (!screened.screen.reject && screened.clientId) {
+          try {
+            variables = await getReturningCallerVariables(screened.clientId, info.from_number);
+          } catch (err) {
+            logger.warn("webhook.retell.returning_caller_failed", {
+              callId: info.call_id,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
+        return { ...screened, variables };
       })(),
       timeout,
     ]);
@@ -139,6 +157,12 @@ async function handleInbound(payload: RetellWebhook): Promise<Response> {
       }
       // Only `reject`: Retell validates any other field, and a bad one would void the reject.
       return Response.json({ call_inbound: { reject: true } });
+    }
+    // Accepting: hand Retell the returning-caller variables when we have any.
+    // Strings only (Retell validates the whole answer; a bad field would void
+    // it), and `reject` is never combined with them.
+    if ("variables" in result && result.variables) {
+      return Response.json({ call_inbound: { dynamic_variables: result.variables } });
     }
     return accept;
   } catch (err) {

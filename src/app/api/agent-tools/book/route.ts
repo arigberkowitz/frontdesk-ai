@@ -34,6 +34,7 @@ import { allowChatSms } from "@/lib/data/chat-limits";
 import { after } from "next/server";
 import { logger } from "@/lib/logger";
 import { emitWebhook } from "@/lib/webhooks-emit";
+import { cleanConflictCheck } from "@/lib/vertical-intake";
 import { requestDeposit } from "@/lib/deposit-request";
 
 /**
@@ -399,8 +400,11 @@ export async function POST(req: Request): Promise<Response> {
   // them here made the caller wait, in silence, for Twilio and the mail API
   // before the agent could say "you're booked" (2–5 seconds on a slow day).
   // The booking is already saved; an alert that fails is logged, not fatal.
+  // Law office conflict check: the other party the caller named. Shown in the
+  // owner's alert and the webhook; ignored for any other kind of business.
+  const conflictCheck = cleanConflictCheck(args.conflict_check, client.industry);
   after(() =>
-    notifyOwnerBooking(client, appt).catch((err) =>
+    notifyOwnerBooking(client, appt, conflictCheck ? { conflictCheck } : undefined).catch((err) =>
       logger.error("agent-tools.book.owner_alert_failed", {
         clientId: client.id,
         appointmentId: appt.id,
@@ -477,6 +481,7 @@ export async function POST(req: Request): Promise<Response> {
       status: appt.status,
       source: "ai_call",
       callId: callRow?.id ?? null,
+      ...(conflictCheck ? { conflictCheck } : {}),
     }),
   );
 

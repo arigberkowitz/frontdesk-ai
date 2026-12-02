@@ -14,7 +14,11 @@ import {
   agentSpeechSettings,
   buildAgentTools,
   getRetellClient,
+  type AgentToolExtras,
 } from "@/lib/retell";
+import { toE164 } from "@/lib/format";
+import { availableCallerLinkKinds } from "@/lib/caller-links";
+import { isLawFirm } from "@/lib/vertical-intake";
 import { agentRecordingSettings } from "@/lib/recording-policy";
 import { env, integrations } from "@/lib/env";
 import { logger } from "@/lib/logger";
@@ -51,7 +55,23 @@ export function agentToolsFor(
     emergencyTransferFor(client),
     opts.quoteConsentAsk ?? false,
     parseTextConsentAsks(client.setupFlags),
+    agentToolExtrasFor(client),
   );
+}
+
+/**
+ * The optional tool switches for one business: which links the AI may text,
+ * the second on-call number, and the law-office conflict-check field. One
+ * place, so the prompt and the published tools always agree.
+ */
+export function agentToolExtrasFor(
+  client: Pick<ClientWithRelations, "setupFlags" | "websiteUrl" | "industry" | "escalationNumber">,
+): AgentToolExtras {
+  return {
+    callerLinkKinds: availableCallerLinkKinds(client.setupFlags, client.websiteUrl),
+    emergencyBackupNumber: emergencyBackupFor(client),
+    conflictCheck: isLawFirm(client.industry),
+  };
 }
 
 /**
@@ -88,6 +108,19 @@ export function emergencyTransferFor(
   return e.onCallNumber?.trim() || client.escalationNumber?.trim() || null;
 }
 
+/**
+ * The second on-call number, only meaningful with a primary to try first.
+ * Null when there is none, or it is the same as the primary.
+ */
+export function emergencyBackupFor(
+  client: Pick<ClientWithRelations, "escalationNumber" | "setupFlags">,
+): string | null {
+  const primary = emergencyTransferFor(client);
+  const backup = client.setupFlags?.emergency?.backupNumber?.trim() || null;
+  if (!primary || !backup) return null;
+  return toE164(backup) && toE164(backup) !== toE164(primary) ? backup : null;
+}
+
 /** Rebuild the Retell general prompt from a client's current data (§B5). */
 export function buildPromptForClient(
   client: ClientWithRelations,
@@ -121,6 +154,8 @@ export function buildPromptForClient(
       quoteTextConsentAsk: opts.quoteConsentAsk === true,
       followupTextConsentAsk: parseTextConsentAsks(client.setupFlags).followup,
       messageTextConsentAsk: parseTextConsentAsks(client.setupFlags).message,
+      callerLinkKinds: availableCallerLinkKinds(client.setupFlags, client.websiteUrl),
+      emergencyBackup: emergencyBackupFor(client) != null,
     },
     services: client.services,
     hours: client.businessHours,

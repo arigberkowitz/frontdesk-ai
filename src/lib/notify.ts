@@ -51,7 +51,12 @@ async function logNotification(
   });
 }
 
-export async function notifyOwnerBooking(client: Client, appt: Appointment): Promise<void> {
+export async function notifyOwnerBooking(
+  client: Client,
+  appt: Appointment,
+  /** Law office: the other party the caller named, for the firm's conflict check. */
+  extra: { conflictCheck?: string | null } = {},
+): Promise<void> {
   if (isSuspended(client)) return;
   // Phone notification to every device the owner opted in. No-op without
   // VAPID keys or devices; never throws; 4s cap per device.
@@ -73,7 +78,7 @@ export async function notifyOwnerBooking(client: Client, appt: Appointment): Pro
   const smsTargets = client.smsAlertsEnabled ? phones : [];
 
   for (const sms of smsTargets) {
-    const body = `📅 New booking for ${client.name}: ${who} on ${when}. Callback: ${phone}${appt.serviceAddress ? ` · At: ${appt.serviceAddress}` : ""}`;
+    const body = `📅 New booking for ${client.name}: ${who} on ${when}. Callback: ${phone}${appt.serviceAddress ? ` · At: ${appt.serviceAddress}` : ""}${extra.conflictCheck ? ` · Conflict check: ${extra.conflictCheck}` : ""}`;
     const r = await notifier.sendSms({ to: sms, body });
     await logNotification(client.id, "booking", "sms", sms, { body, appointmentId: appt.id }, r);
   }
@@ -89,12 +94,13 @@ export async function notifyOwnerBooking(client: Client, appt: Appointment): Pro
           `<strong>${esc(who)}</strong> — ${esc(when)}`,
           `Callback: ${phone}`,
           ...(appt.serviceAddress ? [`Address: ${esc(appt.serviceAddress)}`] : []),
+          ...(extra.conflictCheck ? [`Conflict check (other party): ${esc(extra.conflictCheck)}`] : []),
           ...(appt.meetingUrl
             ? [`Video visit: <a href="${esc(appt.meetingUrl)}">${esc(appt.meetingUrl)}</a>`]
             : []),
         ],
       }),
-      text: `New booking for ${client.name}: ${who} on ${when}. Callback: ${phone}${appt.serviceAddress ? `\nAddress: ${appt.serviceAddress}` : ""}`,
+      text: `New booking for ${client.name}: ${who} on ${when}. Callback: ${phone}${appt.serviceAddress ? `\nAddress: ${appt.serviceAddress}` : ""}${extra.conflictCheck ? `\nConflict check (other party): ${extra.conflictCheck}` : ""}`,
     });
     await logNotification(client.id, "booking", "email", email, { subject, appointmentId: appt.id }, r);
   }

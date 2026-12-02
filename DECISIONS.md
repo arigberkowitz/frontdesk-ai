@@ -1228,3 +1228,36 @@ pending): Google stays `calendar.events` + `calendar.freebusy`, Microsoft stays
   Retell's two S3 audio hosts.
 - **Edit / trial / comp code attempts are counted in Postgres** (`rate_limit_buckets`, manual
   migration `0025`), with an in-memory fallback if the table doesn't exist yet.
+
+## Call experience upgrades (feat/call-experience-upgrades)
+
+- **Returning callers** are recognised from Retell's `call_inbound` webhook (already our number's
+  inbound webhook): `dynamic_variables` `returning_caller` ("yes") and `caller_context` (first name,
+  next non-cancelled appointment day/time/service, a few flattened words on the last enquiry, prior-call
+  count). Caller ID is a hint (shared, spoofed or withheld), so the prompt makes the AI ask ("are you
+  calling about Tuesday's appointment?"), never state, and share nothing beyond first name + the
+  appointment. No usable caller ID = no lookup, nothing shared. Fail-open: any error or slow lookup
+  answers `{}` and the call proceeds. Needs "Update all agents now" (prompt change). The opening line
+  (with the AI/recording disclosure) is untouched; recognition happens in the first reply.
+- **Whisper before transfers** uses Retell's `private_handoff_option` (type `prompt`): after human
+  detection, the model says ONE short sentence only the person answering hears, then the caller is
+  bridged. `public_handoff_option` stays null: the public (both-sides) spoken handoff is what PR #119
+  removed. The whisper is unproven on our live numbers, so `TRANSFER_WHISPER=off` + "Update all agents
+  now" restores the plain warm transfer. Test with a real transfer after the first sync.
+- **Text a link mid-call** (`send_caller_link`): only links the owner configured (booking / photo /
+  intake in `setup_flags.callerLinks`; website from `clients.website_url`), only after the caller says
+  yes to that text (`link-v1` receipt, covers ONLY that one text: new `caller_link` consent purpose),
+  only to the signed caller ID (never a number the model supplies), phone calls only, never to an
+  opted-out number, honouring `SMS_ENABLED`, the business texting switch and quiet hours, one text per
+  call per link. Tool is attached only when at least one link exists.
+- **On-call roster**: the primary on-call number already existed (`setup_flags.emergency.onCallNumber`);
+  this adds an optional `backupNumber` and a `transfer_emergency_backup` tool, tried once after the
+  first doesn't connect. Property emergencies only: life-safety (gas, fire, breathing) still gets the
+  911 instruction first, unchanged. Also fixed: an on-call number with no general transfer number was
+  attached as a tool but never mentioned in the prompt.
+- **Vertical intake**: trades ask "what's going on?" (address was already required) and offer a photo
+  link only if the owner set one; law offices ask for the other party once ("conflict check") before a
+  consultation. The answer rides on `conflict_check` (book_appointment / take_message, law offices only):
+  it appears in the owner's booking alert and the lead's message, and in the `appointment.booked`
+  webhook. It is not stored on the appointment row (no migration). `isLawFirm` replaces the bare "law"
+  substring, which also matched "lawn care" (vocab.ts had the same bug).

@@ -23,7 +23,7 @@ const DEFAULT_VOCAB: Vocab = {
 /** First keyword match wins; matched case-insensitively against the industry string. */
 const RULES: Array<[RegExp, Vocab]> = [
   [
-    /law|legal|attorney/,
+    /\blaws?\b|legal|attorney|lawyer/,
     { customer: "client", customers: "clients", appointment: "consultation", appointments: "consultations" },
   ],
   [

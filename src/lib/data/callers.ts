@@ -1,8 +1,13 @@
 import "server-only";
-import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { appointments, calls, leads } from "@/db/schema";
+import { appointments, calls, clients, leads, services } from "@/db/schema";
 import { callerKey } from "@/lib/callers";
+import {
+  returningCallerVariables,
+  type ReturningCallerFacts,
+  type ReturningCallerVariables,
+} from "@/lib/returning-caller";
 
 /**
  * Every name this business has ever captured against a phone number — from
@@ -89,4 +94,77 @@ export async function getCallerContext(
       .limit(1),
   ]);
   return { name: appt?.name?.trim() || lead?.name?.trim() || null, priorCalls: row?.n ?? 0 };
+}
+
+/**
+ * What the AI should know about a number the moment the phone rings: name on
+ * file, prior calls, the next appointment that isn't cancelled, and a few words
+ * about the last enquiry. Feeds returning-caller recognition (lib/returning-caller.ts)
+ * through Retell's inbound webhook. Null when the caller ID is missing or
+ * withheld — then nothing is looked up and nothing is shared.
+ */
+export async function getReturningCallerFacts(
+  clientId: string,
+  phone: string | null | undefined,
+  now: Date = new Date(),
+): Promise<ReturningCallerFacts | null> {
+  const key = callerKey(phone);
+  if (!key) return null;
+  const same = (col: typeof appointments.customerPhone | typeof leads.phone) =>
+    sql`right(regexp_replace(coalesce(${col}, ''), '\\D', '', 'g'), 10) = ${key}`;
+  const [ctx, [next], [lead]] = await Promise.all([
+    getCallerContext(clientId, phone, null),
+    db
+      .select({ startAt: appointments.startAt, serviceName: services.name })
+      .from(appointments)
+      .leftJoin(services, eq(services.id, appointments.serviceId))
+      .where(
+        and(
+          eq(appointments.clientId, clientId),
+          isNull(appointments.deletedAt),
+          inArray(appointments.status, ["booked", "confirmed"]),
+          gte(appointments.startAt, now),
+          same(appointments.customerPhone),
+        ),
+      )
+      .orderBy(asc(appointments.startAt))
+      .limit(1),
+    db
+      .select({ service: leads.service, reason: leads.reason })
+      .from(leads)
+      .where(
+        and(
+          eq(leads.clientId, clientId),
+          isNull(leads.deletedAt),
+          gte(leads.createdAt, new Date(now.getTime() - 30 * 24 * 3_600_000)),
+          same(leads.phone),
+        ),
+      )
+      .orderBy(desc(leads.createdAt))
+      .limit(1),
+  ]);
+  return {
+    name: ctx.name,
+    priorCalls: ctx.priorCalls,
+    upcoming: next ? { startAt: next.startAt, serviceName: next.serviceName ?? null } : null,
+    recent: lead ? lead.service?.trim() || lead.reason?.trim() || null : null,
+  };
+}
+
+/**
+ * The dynamic variables for Retell's `call_inbound` answer, or null when this
+ * caller has no history (or no usable caller ID). Throws on a database error;
+ * the webhook treats that as "no variables" and lets the call through.
+ */
+export async function getReturningCallerVariables(
+  clientId: string,
+  phone: string | null | undefined,
+  now: Date = new Date(),
+): Promise<ReturningCallerVariables | null> {
+  if (!callerKey(phone)) return null;
+  const [[client], facts] = await Promise.all([
+    db.select({ timezone: clients.timezone }).from(clients).where(eq(clients.id, clientId)).limit(1),
+    getReturningCallerFacts(clientId, phone, now),
+  ]);
+  return returningCallerVariables(facts, client?.timezone ?? "America/Los_Angeles", now);
 }

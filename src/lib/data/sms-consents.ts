@@ -7,6 +7,7 @@ import { normalizePhone } from "./sms-optouts";
 import { LANGUAGE_OPTIONS, normalizeCustomerLanguage } from "@/lib/languages";
 import { QUOTE_CONSENT_WORDING } from "@/lib/revenue/quote-consent";
 import { FOLLOWUP_CONSENT_WORDING, MESSAGE_CONSENT_WORDING } from "@/lib/text-consent-asks";
+import { LINK_CONSENT_WORDING } from "@/lib/caller-links";
 
 /**
  * The exact consent script version currently in force. This string is the
@@ -121,7 +122,13 @@ export type ConsentPurpose =
    * Pro win-back: "it's been a while — want to book?" to a past customer.
    * Needs the follow-up consent (followup-v1); see src/lib/agents/winback.ts.
    */
-  | "winback";
+  | "winback"
+  /**
+   * The one text with the link a caller asked for mid-call (send_caller_link,
+   * caller-links.ts). link-v1 covers ONLY this; it is not a booking consent
+   * and does not unlock reminders, follow-ups or marketing.
+   */
+  | "caller_link";
 
 /** followup-v1 and message-v1 and their translations (text-consent-asks.ts). */
 const translations = (base: string): string[] => [
@@ -130,6 +137,7 @@ const translations = (base: string): string[] => [
 ];
 const FOLLOWUP_V1_WORDINGS: readonly string[] = translations(FOLLOWUP_CONSENT_WORDING);
 const MESSAGE_V1_WORDINGS: readonly string[] = translations(MESSAGE_CONSENT_WORDING);
+const LINK_V1_WORDINGS: readonly string[] = translations(LINK_CONSENT_WORDING);
 
 /**
  * Which recorded consent wordings cover which kind of text.
@@ -162,6 +170,7 @@ export const CONSENT_COVERAGE: Record<ConsentPurpose, readonly string[]> = {
   portal_reply: [...BOOKING_V1_WORDINGS, ...MESSAGE_V1_WORDINGS],
   missed_call: [...BOOKING_V1_WORDINGS, ...MESSAGE_V1_WORDINGS],
   rebook: BOOKING_V1_WORDINGS,
+  caller_link: LINK_V1_WORDINGS,
 };
 
 /** Pure: the set of numbers (normalized digits) whose consent rows cover `purpose`. */

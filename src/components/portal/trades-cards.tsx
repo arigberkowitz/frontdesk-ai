@@ -4,6 +4,7 @@ import { useActionState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { setEmergencyAction, setTripFeeAction } from "@/lib/actions/trades";
+import { setCallerLinksAction } from "@/lib/actions/caller-links";
 import { initialActionState, type ActionState } from "@/lib/actions/types";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -29,18 +30,21 @@ export function EmergencyCard({
   clientId,
   transfer247,
   onCallNumber,
+  backupNumber,
   escalationNumber,
   canEdit = true,
 }: {
   clientId: string;
   transfer247: boolean;
   onCallNumber?: string | null;
+  backupNumber?: string | null;
   escalationNumber?: string | null;
   canEdit?: boolean;
 }) {
   const [state, action, pending] = useActionState(setEmergencyAction, initialActionState);
   useToastResult(state);
   const err = state.fieldErrors?.onCallNumber?.[0];
+  const backupErr = state.fieldErrors?.backupNumber?.[0];
   return (
     <Card>
       <CardHeader className="gap-1">
@@ -88,6 +92,25 @@ export function EmergencyCard({
                 : "Whoever is on call tonight. Urgent message alerts are also texted here."}
             </p>
             {err ? <p className="text-xs text-destructive">{err}</p> : null}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="backupNumber">Backup on-call number (optional)</Label>
+            <Input
+              id="backupNumber"
+              name="backupNumber"
+              type="tel"
+              autoComplete="off"
+              defaultValue={backupNumber ? formatPhone(backupNumber) : ""}
+              placeholder="(555) 010-5678"
+              disabled={!canEdit}
+              aria-invalid={Boolean(backupErr)}
+            />
+            <p className="text-xs text-muted-foreground">
+              If the first person doesn&apos;t pick up, your AI tries this number once before taking
+              an urgent message. Never used for a 911-type emergency: callers in danger are always
+              told to call 911 first.
+            </p>
+            {backupErr ? <p className="text-xs text-destructive">{backupErr}</p> : null}
           </div>
           <Button type="submit" size="sm" disabled={pending || !canEdit}>
             {pending ? "Saving…" : "Save"}
@@ -139,6 +162,73 @@ export function TripFeeCard({
             {pending ? "Saving…" : "Save"}
           </Button>
           {err ? <p className="w-full text-xs text-destructive">{err}</p> : null}
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Settings → Phone & AI: links the AI can text a caller mid-call. */
+export function CallerLinksCard({
+  clientId,
+  bookingUrl,
+  photoUrl,
+  intakeUrl,
+  websiteUrl,
+  canEdit = true,
+}: {
+  clientId: string;
+  bookingUrl?: string | null;
+  photoUrl?: string | null;
+  intakeUrl?: string | null;
+  websiteUrl?: string | null;
+  canEdit?: boolean;
+}) {
+  const [state, action, pending] = useActionState(setCallerLinksAction, initialActionState);
+  useToastResult(state);
+  const fields = [
+    { name: "bookingUrl", label: "Booking link", value: bookingUrl, placeholder: "https://yourbusiness.com/book", help: "For callers who want to see open times and book themselves." },
+    { name: "photoUrl", label: "Photo upload link", value: photoUrl, placeholder: "https://yourbusiness.com/send-photos", help: "For repairs: a page, form or shared album where a caller can send photos of the problem." },
+    { name: "intakeUrl", label: "Intake form link", value: intakeUrl, placeholder: "https://yourbusiness.com/intake", help: "For callers who should fill in a form instead of explaining over the phone." },
+  ] as const;
+  return (
+    <Card>
+      <CardHeader className="gap-1">
+        <CardTitle>Links your AI can text</CardTitle>
+        <CardDescription>
+          When a caller asks for a link, your AI offers to text it, and sends it only after the
+          caller says yes. It texts only the number they&apos;re calling from, one text per link per
+          call, and never to anyone who has opted out. Leave a link empty and your AI won&apos;t
+          offer it.{websiteUrl ? " Your website address is also available to text if a caller asks." : ""}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form action={action} className="space-y-4">
+          <input type="hidden" name="clientId" value={clientId} />
+          {fields.map((f) => {
+            const err = state.fieldErrors?.[f.name]?.[0];
+            return (
+              <div key={f.name} className="space-y-1.5">
+                <Label htmlFor={f.name}>{f.label}</Label>
+                <Input
+                  id={f.name}
+                  name={f.name}
+                  type="url"
+                  inputMode="url"
+                  autoComplete="off"
+                  defaultValue={f.value ?? ""}
+                  placeholder={f.placeholder}
+                  disabled={!canEdit}
+                  aria-invalid={Boolean(err)}
+                />
+                <p className="text-xs text-muted-foreground">{f.help}</p>
+                {err ? <p className="text-xs text-destructive">{err}</p> : null}
+              </div>
+            );
+          })}
+          <Button type="submit" size="sm" disabled={pending || !canEdit}>
+            {pending ? "Saving…" : "Save"}
+          </Button>
         </form>
       </CardContent>
     </Card>

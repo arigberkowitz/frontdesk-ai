@@ -13,6 +13,7 @@ import { quoteConsentAskOn, quoteConsentWordingFor } from "@/lib/revenue/quote-c
 import { messageConsentWordingFor, parseTextConsentAsks } from "@/lib/text-consent-asks";
 import { parseSettings as parseQuoteSettings } from "@/lib/revenue/quote-followup";
 import { logger } from "@/lib/logger";
+import { cleanConflictCheck, withConflictCheck } from "@/lib/vertical-intake";
 
 export const runtime = "nodejs";
 
@@ -39,6 +40,10 @@ export async function POST(req: Request): Promise<Response> {
   const emergency = args.emergency === true || String(args.emergency ?? "") === "true";
   const urgencyArg = String(args.urgency ?? "").trim();
 
+  // Law office: the other party the caller named, kept with the message so the
+  // firm sees it where it already reads the lead.
+  const conflictCheck = cleanConflictCheck(args.conflict_check, client.industry);
+
   const callRow = retellCallId ? await getCallByRetellId(client.id, retellCallId) : null;
   // Saved on the live call, idempotently (see upsertLeadForCall): the message
   // exists whether or not Retell's after-call summary ever arrives, and a
@@ -48,7 +53,7 @@ export async function POST(req: Request): Promise<Response> {
     name: String(args.name ?? "").trim() || null,
     phone,
     reason: String(args.reason ?? "").trim() || null,
-    message: String(args.message ?? "").trim() || null,
+    message: withConflictCheck(String(args.message ?? "").trim() || null, conflictCheck),
     service: String(args.service ?? "").trim() || null,
     urgency: emergency ? (urgencyArg ? `EMERGENCY — ${urgencyArg}` : "EMERGENCY") : urgencyArg || null,
     budget: String(args.budget ?? "").trim() || null,

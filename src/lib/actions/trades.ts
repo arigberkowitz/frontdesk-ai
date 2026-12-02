@@ -26,6 +26,14 @@ export async function setEmergencyAction(
   if (rawNumber && !onCallNumber)
     return { ok: false, fieldErrors: { onCallNumber: ["That doesn't look like a phone number."] } };
 
+  // Second on-call person: tried once if the first doesn't pick up.
+  const rawBackup = String(formData.get("backupNumber") ?? "").trim();
+  const backupNumber = rawBackup ? toE164(rawBackup) : null;
+  if (rawBackup && !backupNumber)
+    return { ok: false, fieldErrors: { backupNumber: ["That doesn't look like a phone number."] } };
+  if (backupNumber && onCallNumber && backupNumber === onCallNumber)
+    return { ok: false, fieldErrors: { backupNumber: ["Use a different number from the first on-call person."] } };
+
   const guard = await requireClientEditor(clientId);
   if (!guard.ok) return { ok: false, error: guard.error };
   await assertClientInOrg(guard.user.orgId, clientId);
@@ -34,6 +42,9 @@ export async function setEmergencyAction(
     where: eq(clients.id, clientId),
     columns: { setupFlags: true, escalationNumber: true },
   });
+  if (backupNumber && !onCallNumber && toE164(client?.escalationNumber) === backupNumber)
+    return { ok: false, fieldErrors: { backupNumber: ["Use a different number from the first on-call person."] } };
+
   if (transfer247 && !onCallNumber && !client?.escalationNumber)
     return {
       ok: false,
@@ -42,13 +53,13 @@ export async function setEmergencyAction(
 
   await db
     .update(clients)
-    .set({ setupFlags: { ...(client?.setupFlags ?? {}), emergency: { transfer247, onCallNumber } } })
+    .set({ setupFlags: { ...(client?.setupFlags ?? {}), emergency: { transfer247, onCallNumber, backupNumber } } })
     .where(eq(clients.id, clientId));
   void audit({
     clientId,
     actor: guard.user.id,
     action: "emergency.set",
-    detail: { transfer247, hasOnCallNumber: Boolean(onCallNumber) },
+    detail: { transfer247, hasOnCallNumber: Boolean(onCallNumber), hasBackupNumber: Boolean(backupNumber) },
   });
   const sync = await applyClientEdit(guard.user, clientId);
   revalidatePath("/portal/settings", "layout");
