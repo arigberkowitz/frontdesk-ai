@@ -25,6 +25,7 @@ vi.mock("@/lib/env", () => ({
   webhookUrl: (p: string) => `https://frontdeskai.company${p}`,
 }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/owner-text-changes", () => ({ handleOwnerText: async () => ({ handled: false }) }));
 vi.mock("@/lib/data/audit", () => ({ audit: vi.fn() }));
 vi.mock("@/lib/data/sms-optouts", () => ({
   recordOptOut: vi.fn(),

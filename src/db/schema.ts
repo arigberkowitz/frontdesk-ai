@@ -342,6 +342,27 @@ export const clients = pgTable(
          */
         emergency?: { transfer247?: boolean; onCallNumber?: string | null };
         /**
+         * Changes the owner made by TEXT ("Closed tomorrow", "We're out of the
+         * 2-hour package"). Short-lived by design: each carries its own expiry
+         * and is dropped on the next change after that. Closures/early closes
+         * also have a one-off row in `availability_blocks` (blockId) so the
+         * booking engine honors them; the notice line is what the AI SAYS.
+         * No migration — setup_flags is jsonb (owner-text-notices.ts).
+         */
+        ownerTextChanges?: {
+          id: string;
+          kind: "closed" | "early_close" | "note";
+          /** What the owner sees in the confirmation / status text. */
+          summary: string;
+          /** The line the live AI is given (absolute dates — never "tomorrow"). */
+          notice: string;
+          /** Normalized thing that ran out (note only), so "we have X again" can clear it. */
+          item?: string;
+          blockId?: string;
+          createdAt: string;
+          expiresAt: string;
+        }[];
+        /**
          * Short-lived lock (ISO) while a first provision (the one that buys the
          * phone number) is running, so a double-click or two tabs can't buy two.
          */
@@ -358,6 +379,12 @@ export const clients = pgTable(
          * feature ships without a migration (dedupe lives in notifications).
          */
         dailyBriefing?: boolean;
+        /**
+         * End-of-day owner text: "Today: 6 calls, 2 booked ($240), 1 needs a
+         * call back" (lib/day-recap.ts). Opt-in, off by default; dedupe lives
+         * in notifications like the morning texts, so it needs no migration.
+         */
+        dayRecapText?: boolean;
         /**
          * Morning owner text listing last night's after-hours callers who
          * didn't book (lib/morning-unbooked.ts). Opt-in, off by default; dedupe

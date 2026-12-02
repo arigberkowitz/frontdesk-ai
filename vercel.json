@@ -324,6 +324,42 @@
     {
       "path": "/api/cron/message-fallback",
       "schedule": "25 * * * *"
+    },
+    {
+      "path": "/api/cron/day-recap",
+      "schedule": "50 21 * * *"
+    },
+    {
+      "path": "/api/cron/day-recap",
+      "schedule": "50 22 * * *"
+    },
+    {
+      "path": "/api/cron/day-recap",
+      "schedule": "50 23 * * *"
+    },
+    {
+      "path": "/api/cron/day-recap",
+      "schedule": "50 0 * * *"
+    },
+    {
+      "path": "/api/cron/day-recap",
+      "schedule": "50 1 * * *"
+    },
+    {
+      "path": "/api/cron/day-recap",
+      "schedule": "50 2 * * *"
+    },
+    {
+      "path": "/api/cron/day-recap",
+      "schedule": "50 3 * * *"
+    },
+    {
+      "path": "/api/cron/day-recap",
+      "schedule": "50 4 * * *"
+    },
+    {
+      "path": "/api/cron/day-recap",
+      "schedule": "50 5 * * *"
     }
   ]
 }

@@ -408,6 +408,29 @@ export async function POST(req: Request): Promise<Response> {
     // fallback is whoever last texted this person, which answers the same
     // question ("who were they talking to?") without depending on a per-tenant
     // number we don't yet issue.
+    // The owner texting their own business ("Closed tomorrow", "We're out of the
+    // 2-hour package"): change what the AI says and confirm. Only ever from a
+    // business's own alert phone, and only for text that parses as a command —
+    // everything else (including every customer) carries on below. After the
+    // STOP/START/HELP handling above, so compliance always wins.
+    if (kind === "reply") {
+      try {
+        // Lazy: nothing else in this webhook pays for the agent/booking stack.
+        const { handleOwnerText } = await import("@/lib/owner-text-changes");
+        const ownerText = await handleOwnerText({
+          from,
+          to,
+          body,
+          messageSid: params.MessageSid || params.SmsSid || null,
+        });
+        if (ownerText.handled) return twiml(ownerText.reply || undefined);
+      } catch (err) {
+        // Never let this feature cost a customer's reply its normal handling.
+        logger.error("sms.owner_command_failed", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
     const inbound = await store(kind);
     // Smart rebooking: a reply to "we have to move your appointment — reply
     // 1, 2 or 3" is handled before anything else (including any automated

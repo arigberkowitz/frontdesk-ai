@@ -38,6 +38,7 @@ export const OWNER_ONLY_PROFILE_FIELDS = [
   "weeklySummaryEnabled",
   "dailyBriefingEnabled",
   "morningUnbookedTextEnabled",
+  "dayRecapTextEnabled",
 ] as const;
 
 export function ownerOnlyFieldsIn(formData: FormData): string[] {

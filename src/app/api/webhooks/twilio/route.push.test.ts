@@ -27,6 +27,7 @@ vi.mock("@/lib/env", () => ({
   webhookUrl: (p: string) => `https://app.test${p}`,
 }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/owner-text-changes", () => ({ handleOwnerText: async () => ({ handled: false }) }));
 vi.mock("@/db", () => ({ db: { query: { leads: { findFirst: async () => null } } } }));
 vi.mock("@/lib/data/sms-optouts", () => ({
   recordOptOut: (...a: unknown[]) => recordOptOut(...a),

@@ -21,6 +21,7 @@ import { logger } from "@/lib/logger";
 import { planAccessFor } from "@/lib/plan-access";
 import { quoteConsentAskOn } from "@/lib/revenue/quote-consent";
 import { parseTextConsentAsks } from "@/lib/text-consent-asks";
+import { activeOwnerNotices } from "@/lib/owner-text-notices";
 import { parseSettings as parseQuoteSettings } from "@/lib/revenue/quote-followup";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -108,6 +109,7 @@ export function buildPromptForClient(
       recordingDisclosureLine: client.recordingDisclosureLine,
       guidance: client.agentGuidance,
       bookingInstructions: client.bookingInstructions,
+      ownerNotices: activeOwnerNotices(client.setupFlags),
       humanHandoffEnabled: client.humanHandoffEnabled,
       handoffMode: client.setupFlags?.handoffMode ?? "always",
       humanHoursNote: client.humanHoursNote,

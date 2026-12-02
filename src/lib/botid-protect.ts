@@ -32,6 +32,7 @@ export const BOTID_PROTECTED_ROUTES: {
   advancedOptions: { checkLevel: typeof BOTID_CHECK_LEVEL };
 }[] = [
   { path: "/contact", method: "POST", advancedOptions: { checkLevel: BOTID_CHECK_LEVEL } },
+  { path: "/calculator", method: "POST", advancedOptions: { checkLevel: BOTID_CHECK_LEVEL } },
   { path: "/intake/*", method: "POST", advancedOptions: { checkLevel: BOTID_CHECK_LEVEL } },
 ];
 

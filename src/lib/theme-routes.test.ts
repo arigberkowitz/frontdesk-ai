@@ -26,3 +26,11 @@ describe("isLightOnlyPath", () => {
     expect(isLightOnlyPath("/portal-info")).toBe(false);
   });
 });
+
+describe("public pages designed light-only", () => {
+  it("keeps the missed-call calculator light for every visitor", () => {
+    expect(isLightOnlyPath("/calculator")).toBe(true);
+    expect(isLightOnlyPath("/calculator/x")).toBe(true);
+    expect(isLightOnlyPath("/calculators")).toBe(false);
+  });
+});

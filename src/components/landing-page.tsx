@@ -1,3 +1,4 @@
+import { GUARANTEE_HEADLINE, resultsGuaranteeOn } from "@/config/guarantee";
 import Link from "next/link";
 import { signUpHref, type IntentPlan } from "@/lib/signup-intent";
 import {
@@ -153,6 +154,9 @@ export function LandingPage({
             <a href="#pricing" className="transition-colors hover:text-foreground">
               Pricing
             </a>
+            <Link href="/calculator" className="transition-colors hover:text-foreground">
+              Missed-call calculator
+            </Link>
           </nav>
           <div className="ml-auto flex items-center gap-2">
             <Button variant="ghost" size="sm" className="h-9" nativeButton={false} render={<Link href="/sign-in" />}>
@@ -361,6 +365,18 @@ export function LandingPage({
                   Questions?
                 </Link>
               </p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Not sure it pays off?{" "}
+                <Link href="/calculator" className="font-medium text-foreground underline underline-offset-2">
+                  See what your missed calls are costing you
+                </Link>
+                .
+              </p>
+              {resultsGuaranteeOn() ? (
+                <p className="mx-auto mt-4 max-w-xl rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-sm font-medium text-emerald-800">
+                  {GUARANTEE_HEADLINE}
+                </p>
+              ) : null}
             </div>
             {/*
               Three columns, because there are three plans. The grid was still
@@ -597,6 +613,9 @@ export function LandingPage({
                 another legal page — two hops from anywhere they'd land. */}
             <Link href="/sms-consent" className="hover:text-foreground">
               SMS consent
+            </Link>
+            <Link href="/calculator" className="hover:text-foreground">
+              Missed-call calculator
             </Link>
             <Link href="/sign-in" className="hover:text-foreground">
               Sign in

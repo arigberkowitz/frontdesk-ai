@@ -159,6 +159,14 @@ export async function savePortalProfileAction(
       .where(eq(clients.id, clientId));
     briefingSaved = true;
   }
+  if (formData.has("dayRecapTextEnabled")) {
+    const on = String(formData.get("dayRecapTextEnabled")) === "on";
+    await db
+      .update(clients)
+      .set({ setupFlags: sql`${clients.setupFlags} || jsonb_build_object('dayRecapText', ${on}::boolean)` })
+      .where(eq(clients.id, clientId));
+    briefingSaved = true;
+  }
 
   if (Object.keys(patch).length === 0) {
     if (briefingSaved) {

@@ -84,6 +84,7 @@ client). Then-action: Log first, then 429.
 | --- | --- | --- |
 | SDK public chat | `public-chat` | 20 / 10 min |
 | SDK contact form | `public-contact` | 8 / 10 min |
+| SDK calculator email form | `public-calculator` | 8 / 10 min |
 | SDK intake form | `public-intake` | 8 / 10 min |
 | SDK browser test call | `owner-test-call` | 3 / 10 min |
 | SDK call me now | `owner-call-me` | 3 / 10 min |

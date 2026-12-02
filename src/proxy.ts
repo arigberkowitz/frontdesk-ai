@@ -55,6 +55,8 @@ const isPublicRoute = createRouteMatcher([
   // sent everyone who clicked "Ask us for a trial" to a sign-in wall — asking
   // people to create an account before they're allowed to ask a question.
   "/contact",
+  // The free missed-call calculator: a public landing page for search visitors.
+  "/calculator",
   "/api/webhooks(.*)",
   "/api/agent-tools(.*)",
   "/api/cron(.*)",
