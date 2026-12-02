@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { alertContacts, clients, organizations, users, type User } from "@/db/schema";
 import { logger } from "./logger";
 import { isClientSuspended, SUSPENDED_MESSAGE } from "./operator/suspended-check";
+import { effectiveRole, hasOperatorPowers } from "./operator/powers";
 
 /**
  * Auth + tenant-isolation helpers (§12, §17). Every server entry point into
@@ -274,11 +275,34 @@ export async function getCurrentDbUserSafe(): Promise<User | null> {
   return row ?? null;
 }
 
-/** Require an operator (agency admin). Client viewers are sent to their portal. */
+/**
+ * Require an operator (agency admin). Client viewers are sent to their portal —
+ * and so are "operators" of a self-serve BUSINESS workspace (see
+ * operator/powers.ts): a bare `role = operator` is not operator power.
+ */
 export async function requireOperator(): Promise<User> {
   const user = await getCurrentDbUser();
-  if (user.role !== "operator") redirect("/portal");
+  if (!(await userHasOperatorPowers(user))) redirect("/portal");
   return user;
+}
+
+/** True only for an operator of an agency workspace, or the platform owner. */
+export async function userHasOperatorPowers(user: User): Promise<boolean> {
+  if (user.role !== "operator") return false;
+  const org = await getOrg(user.orgId);
+  return hasOperatorPowers({ role: user.role, orgKind: org?.kind ?? null, superAdmin: isSuperAdmin(user) });
+}
+
+/**
+ * The same user, but with `role` downgraded to client_admin when they are an
+ * "operator" only by the legacy self-serve bootstrap. Use it before any check
+ * that treats `role === "operator"` as "may skip the plan / number gate".
+ */
+export async function withEffectiveRole(user: User): Promise<User> {
+  if (user.role !== "operator") return user;
+  const org = await getOrg(user.orgId);
+  const role = effectiveRole({ role: user.role, orgKind: org?.kind ?? null, superAdmin: isSuperAdmin(user) });
+  return role === user.role ? user : { ...user, role };
 }
 
 /** Fetch the organization row for a user's org. */

@@ -135,8 +135,15 @@ describe("plan changes", () => {
 });
 
 describe("resolvePlanKey", () => {
-  it("prefers metadata, falls back to the price", () => {
-    expect(resolvePlanKey("starter", { unitAmount: 50_000, interval: "month" })).toBe("starter");
+  it("resolves from the price, with metadata only as the fallback for an unrecognised amount", () => {
+    // Metadata says starter (stamped at checkout), but the subscription is now on the
+    // $599 Pro price — the customer switched plans in Stripe's customer portal.
+    expect(resolvePlanKey("starter", { unitAmount: 59_900, interval: "month" })).toBe("pro");
+    expect(resolvePlanKey("pro", { unitAmount: 19_900, interval: "month" })).toBe("backup");
+    expect(resolvePlanKey("pro", { unitAmount: 399_000, interval: "year" })).toBe("starter");
+    // Unrecognised amount (custom price): the checkout's metadata still decides.
+    expect(resolvePlanKey("starter", { unitAmount: 12_345, interval: "month" })).toBe("starter");
+    expect(resolvePlanKey("starter", null)).toBe("starter");
     expect(resolvePlanKey(undefined, { unitAmount: 59_900, interval: "month" })).toBe("pro");
     expect(resolvePlanKey(undefined, { unitAmount: 199_000, interval: "year" })).toBe("backup");
     expect(resolvePlanKey(undefined, { unitAmount: 39_900, interval: "month" })).toBe("starter");

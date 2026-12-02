@@ -199,7 +199,8 @@ describe("stripe webhook retries", () => {
     await POST(stripeEvent("evt_px1", "active", "backup", { unit_amount: 14_900, recurring: { interval: "month" } }));
     expect(upsertedValues[0]).toMatchObject({ plan: "backup", monthlyPriceCents: 14_900 });
     await POST(stripeEvent("evt_px2", "active", "starter", { unit_amount: 300_000, recurring: { interval: "year" } }));
-    expect(upsertedValues[1]).toMatchObject({ plan: "starter", monthlyPriceCents: 30_000 });
+    // Yearly = 10 months charged, spread over 12: $3,000 / 12 = $250/mo (MRR basis).
+    expect(upsertedValues[1]).toMatchObject({ plan: "starter", monthlyPriceCents: 25_000 });
     // No price on the event: fall back to today's list price.
     await POST(stripeEvent("evt_px3", "active", "pro"));
     expect(upsertedValues[2]).toMatchObject({ plan: "pro", monthlyPriceCents: 59_900 });
@@ -445,6 +446,31 @@ describe("customer.subscription.updated / invoice.paid / invoice.payment_failed"
     expect(upsertedValues[0]).toMatchObject({ clientId: "client-1", plan: "pro", status: "active" });
     for (const t of afterTasks) await t();
     expect(syncAgentPrompt).toHaveBeenCalledWith("org-1", "client-1"); // new plan published
+  });
+
+  it("switching plans in Stripe's portal wins over the plan stamped at checkout: Pro → Starter drops Pro-only settings", async () => {
+    lookupClientId = "client-1";
+    previousPlan = "pro";
+    previousStatus = "active";
+    storedClient = live(); // staff mode on
+    // Metadata still says "pro" (checkout wrote it; the portal never touches it),
+    // but the subscription is now on the $399 Starter price.
+    await POST(stripeEvent("evt_portal_down", "active", "pro", { unit_amount: 39_900, recurring: { interval: "month" } }));
+    expect(upsertedValues[0]).toMatchObject({ plan: "starter", monthlyPriceCents: 39_900 });
+    expect(clientUpdates).toEqual([{ staffModeEnabled: false }]);
+    for (const t of afterTasks) await t();
+    expect(syncAgentPrompt).toHaveBeenCalledWith("org-1", "client-1");
+  });
+
+  it("switching up in Stripe's portal: Rescue → Pro with stale 'backup' metadata", async () => {
+    lookupClientId = "client-1";
+    previousPlan = "backup";
+    previousStatus = "active";
+    storedClient = { ...live(), answeringMode: "missed_only", staffModeEnabled: false };
+    await POST(stripeEvent("evt_portal_up", "active", "backup", { unit_amount: 59_900, recurring: { interval: "month" } }));
+    expect(upsertedValues[0]).toMatchObject({ plan: "pro" });
+    // Out of Rescue: 24/7 answering comes back.
+    expect(clientUpdates).toEqual([{ answeringMode: "all_calls" }]);
   });
 
   it("an unknown subscription is logged and acknowledged, not retried forever", async () => {

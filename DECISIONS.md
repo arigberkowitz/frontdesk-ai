@@ -1208,3 +1208,23 @@ pending): Google stays `calendar.events` + `calendar.freebusy`, Microsoft stays
 - **Emails carry `List-Unsubscribe` (mailto) and the postal address** from `BUSINESS_POSTAL_ADDRESS`. No address
   is ever invented; unset = the footer omits it and a warning is logged. No `List-Unsubscribe-Post`: that needs an
   https one-click endpoint plus an email suppression list, which doesn't exist yet.
+
+## Billing, cost and security audit fixes (fix/billing-costs-and-security)
+
+- **Number release is claimed atomically and checked against Stripe** (`trial-lapse.ts`): one
+  conditional UPDATE...RETURNING claims the row (not active/trialing, never paid), after a live
+  Stripe status + paid-invoice check (backfilling `first_paid_at`). Stripe unreachable = skip, retry
+  tomorrow. Pre-November accounts no longer get a number pulled on a 3-day cancel grace.
+- **Trials have a cost cap** (`TRIAL_MINUTE_CAP` in `config/plans.ts`, 150 min): reached = the agent
+  switches to take-a-message via the existing billing hold (no dropped callers); cleared by paying.
+  Closed accounts release their numbers at close time and a daily sweep finishes any stragglers.
+- **Plan is resolved from the Stripe price, not checkout metadata** (metadata never changes on a
+  Customer Portal switch). Yearly MRR divides by 12 (`mrr-math.ts`); the old /10 was the "2 months
+  free" billing rule applied to the displayed monthly figure.
+- **Upgrades invoice immediately** (`always_invoice` + `error_if_incomplete`); downgrades and trial
+  switches keep `create_prorations`. Stripe Products are deterministic ids created once.
+- **Operator powers need an agency org or the super admin**, not just `users.role = operator`.
+- **CSP is enforced** in production (still report-only under `next dev`); `media-src` allows
+  Retell's two S3 audio hosts.
+- **Edit / trial / comp code attempts are counted in Postgres** (`rate_limit_buckets`, manual
+  migration `0025`), with an in-memory fallback if the table doesn't exist yet.

@@ -6,7 +6,7 @@
  * at status "trial" forever, and a trial unlocks every feature, so a $149
  * Missed-Call Rescue customer was quietly running the $500 Pro product.
  */
-import { PLANS, type PlanKey } from "@/config/plans";
+import { PLANS, YEARLY_MONTHS_CHARGED, type PlanKey } from "@/config/plans";
 import { resolveFeatures } from "@/lib/plan-access";
 import { parseLanguages, serializeLanguages } from "@/lib/languages";
 
@@ -36,22 +36,33 @@ export interface PlanSyncPatch {
 const SELLABLE: PlanKey[] = ["backup", "starter", "pro", "scale"];
 
 /**
- * The plan a Stripe subscription is for. Metadata first (our checkouts write
- * it); otherwise match the recurring amount, so a plan switched in Stripe's
- * own portal or dashboard still resolves to the right tier.
+ * The plan a Stripe subscription is for. The recurring amount decides it (so a
+ * plan switched in Stripe's own customer portal or dashboard resolves to the
+ * tier it is NOW on); the plan stamped in metadata at checkout is only the
+ * fallback for an amount we don't recognise (a custom price, a promo-adjusted
+ * line). Metadata never moves when the customer switches plans in Stripe, so
+ * it must not outrank what the subscription is actually charging.
  */
 export function resolvePlanKey(
   metadataPlan: string | null | undefined,
   item: { unitAmount: number | null | undefined; interval: string | null | undefined } | null,
 ): PlanKey | null {
+  const fromAmount = planFromAmount(item);
+  if (fromAmount) return fromAmount;
   if (metadataPlan && (SELLABLE as string[]).includes(metadataPlan)) return metadataPlan as PlanKey;
+  return null;
+}
+
+function planFromAmount(
+  item: { unitAmount: number | null | undefined; interval: string | null | undefined } | null,
+): PlanKey | null {
   if (!item?.unitAmount) return null;
   const listed = Object.values(PLANS).filter((p) => p.listed);
   // Current list price first, then earlier ones: a subscription signed at the
   // old price keeps it, and still has to resolve to its plan.
   const amounts = (p: (typeof listed)[number]) => [p.monthlyPriceCents, ...(p.legacyMonthlyPriceCents ?? [])];
   const match = listed.find((p) =>
-    amounts(p).some((m) => (item.interval === "year" ? m * 10 : m) === item.unitAmount),
+    amounts(p).some((m) => (item.interval === "year" ? m * YEARLY_MONTHS_CHARGED : m) === item.unitAmount),
   );
   return match?.key ?? null;
 }

@@ -14,6 +14,7 @@ import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { PLANS, type PlanKey } from "@/config/plans";
 import { planFromPriceId } from "@/lib/stripe-prices";
+import { chargedMonthlyCents } from "@/lib/mrr-math";
 import { provisionNumberAfterPayment } from "@/lib/provision";
 import { clientIdForInvoice, notifyBillingHold, notifyPaymentFailed } from "@/lib/payment-failed";
 import { onPaymentHold } from "@/lib/billing-hold";
@@ -44,23 +45,18 @@ function mapStatus(s: Stripe.Subscription.Status): SubStatus {
   }
 }
 
-/** Monthly-equivalent of a recurring price, on the same basis as PLANS (yearly = 10 months). */
-function chargedMonthlyCents(
-  price: { unit_amount: number | null; recurring?: { interval: string } | null } | undefined,
-): number | null {
-  if (!price?.unit_amount || !price.recurring) return null;
-  if (price.recurring.interval === "month") return price.unit_amount;
-  if (price.recurring.interval === "year") return Math.round(price.unit_amount / 10);
-  return null;
-}
 
 async function upsert(clientId: string, sub: Stripe.Subscription): Promise<SubStatus> {
-  // Metadata first (every checkout we open sets it); then the Price ID
-  // (maps monthly and yearly prices to the same plan); then amount/interval.
+  // What the subscription is ACTUALLY on right now decides the plan: its Price
+  // ID (monthly and yearly map to the same plan), then its amount/interval.
+  // The plan stamped in metadata at checkout is only the last resort — it
+  // never changes when the customer switches plans in Stripe's customer
+  // portal or dashboard, so trusting it first left them on the old plan's
+  // features (and limits) after the switch.
   const item = sub.items?.data?.[0]?.price;
   const planKey: PlanKey | undefined =
-    resolvePlanKey(sub.metadata?.plan, item ? { unitAmount: item.unit_amount, interval: item.recurring?.interval } : null) ??
     planFromPriceId(item?.id) ??
+    resolvePlanKey(sub.metadata?.plan, item ? { unitAmount: item.unit_amount, interval: item.recurring?.interval } : null) ??
     undefined;
   const plan = planKey ? PLANS[planKey] : undefined;
   const [previous] = await db
@@ -218,7 +214,8 @@ async function applyPlanToClient(
     // Going live clears the trial-lapse markers, so a later pause by the owner
     // is never mistaken for a lapse and undone by a plan change.
     const flags = client.setupFlags ?? {};
-    const clearLapse = patch.status === "live" && (flags.trialLapsedAt || flags.trialHoldAt);
+    const clearLapse =
+      patch.status === "live" && (flags.trialLapsedAt || flags.trialHoldAt || flags.trialMinuteCapAt);
     await db
       .update(clients)
       .set(
@@ -226,7 +223,7 @@ async function applyPlanToClient(
           ? {
               ...patch,
               // In SQL, so a flag written meanwhile (e.g. a minute-cap mark) isn't lost.
-              setupFlags: sql`coalesce(${clients.setupFlags}, '{}'::jsonb) - 'trialLapsedAt' - 'trialHoldAt'`,
+              setupFlags: sql`coalesce(${clients.setupFlags}, '{}'::jsonb) - 'trialLapsedAt' - 'trialHoldAt' - 'trialMinuteCapAt'`,
             }
           : patch,
       )

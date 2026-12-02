@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireClientEditor, requireOperator } from "@/lib/auth-guard";
+import { requireClientEditor, requireOperator, withEffectiveRole } from "@/lib/auth-guard";
 import { agentConfigSchema, emptyToNull } from "@/lib/validation";
 import { assertClientInOrg, getClient, updateClient } from "@/lib/data/clients";
 import { createAgentVersion } from "@/lib/data/agent-versions";
@@ -115,7 +115,10 @@ export async function provisionAgentPortalAction(
   const clientId = String(formData.get("clientId") ?? "");
   const guard = await requireClientEditor(clientId);
   if (!guard.ok) return { ok: false, error: guard.error };
-  const user = guard.user;
+  // An "operator" of a self-serve business workspace (the legacy signup
+  // bootstrap) is that business's owner, not the platform operator: they get
+  // the owner's plan / number gates, not the operator's bypass.
+  const user = await withEffectiveRole(guard.user);
   // Self-serve owners sign up as client_admin (they're a client of the house
   // agency, not an operator) — they MUST be able to activate their own AI, or
   // the whole signup funnel dead-ends here. Unlocked staff (client_viewer with

@@ -15,6 +15,7 @@ import { SUPPORT_EMAIL } from "@/config/contact";
 import { logger } from "@/lib/logger";
 import { confirmationMatches } from "@/lib/account-close";
 import { cancelBillingOnClose, type CloseBillingDeps, type CloseBillingResult } from "@/lib/account-close-billing";
+import { liveReleaseDeps, numbersLine, releaseAccountNumbers, type NumberReleaseResult } from "@/lib/account-close-numbers";
 import { type ActionState } from "./types";
 
 /**
@@ -62,6 +63,8 @@ export async function closeAccountAction(
   if (client.deletedAt) {
     // Idempotent: a repeat close still makes sure nothing can bill.
     const again = await stopBilling(clientId, user.id);
+    // …and that its phone numbers are really back at the vendors.
+    if (again.status !== "failed") await releaseNumbers(clientId);
     if (again.status === "failed") {
       return {
         ok: false,
@@ -103,6 +106,14 @@ export async function closeAccountAction(
     };
   }
 
+  // Give the phone number(s) back. Cancelling the subscription stopped what the
+  // customer pays; the Retell number (and any Twilio texting number we bought
+  // for them) kept billing US every month for an account that no longer
+  // exists. A failure here doesn't un-close the account — the customer is
+  // done and billing is off — it is reported to the operator and the daily
+  // cleanup (sweepClosedAccountNumbers) retries.
+  const numbers = await releaseNumbers(clientId);
+
   await softDeleteClient(user.orgId, clientId);
 
   logger.info("account.closed", { clientId, actor: user.id });
@@ -114,7 +125,7 @@ export async function closeAccountAction(
   void notifier.sendEmail({
     to: env.ALERT_EMAIL,
     subject: `Account closed — ${client.name}`,
-    text: `${client.name} closed their FrontDesk AI account.\n\nClosed by: ${user.email}\nStatus before closing: ${client.status}\nBilling: ${billingLine(billing)}\nData is scheduled for permanent deletion in ${RETENTION_DAYS} days and can be restored until then by clearing deleted_at.`,
+    text: `${client.name} closed their FrontDesk AI account.\n\nClosed by: ${user.email}\nStatus before closing: ${client.status}\nBilling: ${billingLine(billing)}\nPhone numbers: ${numbers ? numbersLine(numbers) : "FAILED — could not reach the vendors; the daily cleanup retries."}\nData is scheduled for permanent deletion in ${RETENTION_DAYS} days and can be restored until then by clearing deleted_at (its phone number is already released, so a restored account needs a new one).`,
   });
 
   revalidatePath("/portal", "layout");
@@ -123,6 +134,21 @@ export async function closeAccountAction(
     ok: true,
     message: `Account closed. Your receptionist has stopped answering${billing.status === "canceled" ? ", your subscription is canceled and you won't be charged again" : ""}, and your data will be permanently deleted in ${RETENTION_DAYS} days — email support before then if you want it back.`,
   };
+}
+
+async function releaseNumbers(clientId: string): Promise<NumberReleaseResult | null> {
+  try {
+    const result = await releaseAccountNumbers(await liveReleaseDeps(), clientId);
+    if (result.ok) logger.info("account.close.numbers_released", { clientId });
+    else logger.error("account.close.numbers_release_failed", { clientId, failed: result.failed });
+    return result;
+  } catch (err) {
+    logger.error("account.close.numbers_release_failed", {
+      clientId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
 }
 
 function billingLine(b: CloseBillingResult): string {

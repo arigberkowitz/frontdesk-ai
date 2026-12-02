@@ -139,3 +139,23 @@ describe("billing warnings: comped and lapsed periods", () => {
     expect(r.warnings).toEqual([]);
   });
 });
+
+import { chargedMonthlyCents } from "./mrr-math";
+
+describe("chargedMonthlyCents (MRR basis)", () => {
+  it("a monthly price counts as is", () => {
+    expect(chargedMonthlyCents({ unit_amount: 19_900, recurring: { interval: "month" } })).toBe(19_900);
+  });
+  it("a yearly price is spread over 12 months, not the 10 months it is charged at", () => {
+    // $199/mo plan billed yearly = 10 x $199 = $1,990 a year = $165.83 a month.
+    expect(chargedMonthlyCents({ unit_amount: 199_000, recurring: { interval: "year" } })).toBe(16_583);
+    // The old /10 maths said $199 — 20% too high.
+    expect(chargedMonthlyCents({ unit_amount: 599_000, recurring: { interval: "year" } })).toBe(49_917);
+  });
+  it("is null for anything it can't turn into a monthly amount", () => {
+    expect(chargedMonthlyCents(undefined)).toBeNull();
+    expect(chargedMonthlyCents({ unit_amount: 0, recurring: { interval: "month" } })).toBeNull();
+    expect(chargedMonthlyCents({ unit_amount: 100, recurring: null })).toBeNull();
+    expect(chargedMonthlyCents({ unit_amount: 100, recurring: { interval: "week" } })).toBeNull();
+  });
+});
