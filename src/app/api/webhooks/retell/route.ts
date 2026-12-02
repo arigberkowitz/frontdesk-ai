@@ -14,6 +14,7 @@ import { claimInboundTestCall } from "@/lib/forwarding-test";
 import { notifyOwnerCallProblem } from "@/lib/notify";
 import { recapKindFor, transferStatus, type RecapKind } from "@/lib/call-recap";
 import { sendCallRecap } from "@/lib/call-recap-send";
+import { fillLeadGapsFromCall } from "@/lib/data/leads";
 import {
   deleteWebhookEvent,
   markWebhookProcessed,
@@ -376,6 +377,14 @@ export async function POST(req: Request): Promise<Response> {
               }),
             );
           }
+          // The message the agent saved on the live call is the source of truth;
+          // the analysis only fills in what it left blank (never overwrites).
+          await fillLeadGapsFromCall(callDbId).catch((err) =>
+            logger.warn("webhook.retell.lead_enrich_failed", {
+              callId: callDbId,
+              error: err instanceof Error ? err.message : String(err),
+            }),
+          );
           if (pending) await sendCallRecap(client, callDbId, pending);
           if (textBack) {
             const { considerMissedCall } = await import("@/lib/agents/missed-call-callback");

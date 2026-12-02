@@ -1,4 +1,5 @@
 import "server-only";
+import { timedFetch } from "./timed-fetch";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { clients } from "@/db/schema";
@@ -9,12 +10,15 @@ import {
   computeFreeSlots,
   deleteEvent,
   freeBusyMany,
+  freeBusyRaw,
   getAccessToken,
   insertEvent,
   patchEventTime,
   type AvailabilityBlockLite,
   type BusinessHourLite,
+  listEventSpans,
 } from "./google-calendar";
+import { capacityBusy, clearSlots, spreadSlots, withBuffer, type BusySpan } from "./slot-picker";
 
 /**
  * Booking abstraction (§EPIC D). `BookingProvider` keeps the app provider-agnostic.
@@ -36,6 +40,17 @@ export interface AvailabilityQuery {
   businessHours?: BusinessHourLite[];
   /** Lunch, closures, staff leave — subtracted alongside calendar busy time. */
   blocks?: AvailabilityBlockLite[];
+  /**
+   * Obstacles that don't come from the connected calendar — FrontDesk's own
+   * appointments. Subtracted exactly like calendar busy time.
+   */
+  extraBusy?: BusySpan[];
+  /** Minutes kept clear before and after anything busy (gap between appointments). */
+  bufferMin?: number;
+  /** Earliest a slot may start, in minutes from now. */
+  minLeadMin?: number;
+  /** Offer at most this many, spread over days and times of day. */
+  limit?: number;
 }
 
 export interface CreateBookingInput {
@@ -202,7 +217,7 @@ class CalcomBookingProvider implements BookingProvider {
 
   private async request<T>(path: string, init: RequestInit): Promise<T> {
     if (!this.isConfigured()) throw new Error("Cal.com is not configured (no API key).");
-    const res = await fetch(`${CAL_API_BASE}${path}`, {
+    const res = await timedFetch(`${CAL_API_BASE}${path}`, {
       ...init,
       headers: {
         Authorization: `Bearer ${this.config.apiKey}`,
@@ -249,7 +264,14 @@ class CalcomBookingProvider implements BookingProvider {
         });
       }
     }
-    return slots;
+    // Cal.com knows nothing about our own appointments, a lead time or the gap
+    // we keep between them; apply the same rules the Google / Outlook grid does.
+    const open = clearSlots(slots, {
+      nowMs: Date.now(),
+      minLeadMin: query.minLeadMin ?? 0,
+      busy: withBuffer(query.extraBusy ?? [], query.bufferMin ?? 0),
+    });
+    return query.limit ? spreadSlots(open, query.timezone, query.limit) : open;
   }
 
   async createBooking(input: CreateBookingInput): Promise<BookingResult> {
@@ -324,6 +346,11 @@ export interface GoogleCalendarConfig {
   busyCalendarIds?: string[];
   /** For logs when an extra calendar can't be read. */
   clientId?: string;
+  /**
+   * Staff mode with several people on THIS calendar: the business is only full
+   * when this many events overlap, not when any one does.
+   */
+  staffCapacity?: number;
 }
 
 /** Log, don't fail, when one of the owner's extra "busy" calendars can't be read. */
@@ -349,21 +376,61 @@ class GoogleCalendarBookingProvider implements BookingProvider {
     return [this.config.calendarId, ...(this.config.busyCalendarIds ?? [])];
   }
 
+  /**
+   * Busy periods across the booking calendar and the owner's extra calendars.
+   *
+   * With several staff sharing the one calendar, Google's free/busy folds their
+   * overlapping appointments into a single block, which turned a second caller
+   * away while another person was free. In that case the calendar's own events
+   * are counted against the number of people instead: a time is busy only when
+   * every one of them is taken. Extra "counts as busy" calendars (a personal
+   * calendar, say) still block outright, as before.
+   */
+  private async busy(token: string, startIso: string, endIso: string) {
+    const capacity = Math.floor(this.config.staffCapacity ?? 1);
+    if (capacity > 1) {
+      try {
+        const events = await listEventSpans(token, this.config.calendarId, startIso, endIso);
+        // An all-day event (leave, a closure) takes everyone.
+        const spans = events.flatMap((e) =>
+          e.allDay ? Array.from({ length: capacity }, () => ({ start: e.start, end: e.end })) : [{ start: e.start, end: e.end }],
+        );
+        const out = capacityBusy(spans, capacity);
+        const extras = this.busyIds().slice(1);
+        if (extras.length) {
+          const skipped = logSkippedCalendar(this.name, this.config.clientId);
+          const byCal = await freeBusyRaw(token, extras, startIso, endIso);
+          for (const [id, r] of Object.entries(byCal)) {
+            if (r.error) skipped(id, r.error);
+            else out.push(...r.busy);
+          }
+        }
+        return out;
+      } catch (err) {
+        // The events list is a nicety on top of free/busy; if Google refuses
+        // it, fall back to the stricter free/busy view rather than fail.
+        logger.warn("booking.google.events_list_failed", {
+          clientId: this.config.clientId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    return freeBusyMany(token, this.busyIds(), startIso, endIso, logSkippedCalendar(this.name, this.config.clientId));
+  }
+
   async busyBetween(startIso: string, endIso: string) {
     const token = await getAccessToken(this.config.refreshToken);
-    return freeBusyMany(token, this.busyIds(), startIso, endIso, logSkippedCalendar(this.name, this.config.clientId));
+    return this.busy(token, startIso, endIso);
   }
 
   async getAvailability(query: AvailabilityQuery): Promise<TimeSlot[]> {
     const token = await getAccessToken(this.config.refreshToken);
-    const busy = await freeBusyMany(
-      token,
-      this.busyIds(),
-      query.rangeStart,
-      query.rangeEnd,
-      logSkippedCalendar(this.name, this.config.clientId),
-    );
+    const busy = await this.busy(token, query.rangeStart, query.rangeEnd);
     return computeFreeSlots({
+      extraBusy: query.extraBusy,
+      bufferMin: query.bufferMin,
+      minLeadMin: query.minLeadMin,
+      limit: query.limit,
       busy,
       businessHours: query.businessHours ?? [],
       blocks: query.blocks ?? [],
@@ -474,6 +541,10 @@ class MicrosoftBookingProvider implements BookingProvider {
     );
     const { computeFreeSlots: compute } = await import("./google-calendar");
     return compute({
+      extraBusy: query.extraBusy,
+      bufferMin: query.bufferMin,
+      minLeadMin: query.minLeadMin,
+      limit: query.limit,
       busy,
       businessHours: query.businessHours ?? [],
       blocks: query.blocks ?? [],
@@ -570,7 +641,10 @@ export interface ClientCalendarConnection {
  * business that never connected a calendar must degrade to message-taking, not
  * book invisible appointments on the platform's demo calendar.
  */
-export function getBookingProviderForClient(client: ClientCalendarConnection): BookingProvider {
+export function getBookingProviderForClient(
+  client: ClientCalendarConnection,
+  opts: { staffCapacity?: number } = {},
+): BookingProvider {
   const provider = client.calendarProvider ?? null;
   const secret = readStoredSecret(client.calendarSecret ?? null, client.id);
   if (provider === "calcom" && secret) {
@@ -585,6 +659,7 @@ export function getBookingProviderForClient(client: ClientCalendarConnection): B
       calendarId: client.calendarId ?? "primary",
       busyCalendarIds: client.calendarBusyIds ?? [],
       clientId: client.id,
+      staffCapacity: opts.staffCapacity,
     });
   }
   if (provider === "microsoft" && secret) {

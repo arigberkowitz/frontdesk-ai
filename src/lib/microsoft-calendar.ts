@@ -1,4 +1,5 @@
 import "server-only";
+import { timedFetch } from "./timed-fetch";
 import { env, integrations } from "./env";
 
 /**
@@ -53,7 +54,7 @@ async function tokenRequest(body: URLSearchParams): Promise<{
   refresh_token?: string;
   id_token?: string;
 }> {
-  const res = await fetch(`${MS_AUTH_BASE}/token`, {
+  const res = await timedFetch(`${MS_AUTH_BASE}/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
@@ -124,7 +125,7 @@ export async function msListCalendars(accessToken: string): Promise<MsCalendar[]
     $select: "id,name,isDefaultCalendar,owner",
     $top: "100",
   });
-  const res = await fetch(`${GRAPH}/me/calendars?${params.toString()}`, {
+  const res = await timedFetch(`${GRAPH}/me/calendars?${params.toString()}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) throw new Error(`Graph list calendars failed: ${res.status}`);
@@ -156,7 +157,7 @@ async function calendarViewBusy(
     $select: "start,end,showAs",
     $top: "200",
   });
-  const res = await fetch(`${GRAPH}${path}?${params.toString()}`, {
+  const res = await timedFetch(`${GRAPH}${path}?${params.toString()}`, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
       // Graph returns event times in this zone; UTC keeps the math simple.
@@ -241,7 +242,7 @@ export async function msInsertEvent(
       : {}),
   };
   const attempt = async (withMeeting: boolean) => {
-    const res = await fetch(`${GRAPH}/me/events`, {
+    const res = await timedFetch(`${GRAPH}/me/events`, {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
       body: JSON.stringify(
@@ -272,7 +273,7 @@ export async function msUpdateEventTime(
   eventId: string,
   time: { start: string; end: string; timeZone: string },
 ): Promise<void> {
-  const res = await fetch(`${GRAPH}/me/events/${encodeURIComponent(eventId)}`, {
+  const res = await timedFetch(`${GRAPH}/me/events/${encodeURIComponent(eventId)}`, {
     method: "PATCH",
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -284,7 +285,7 @@ export async function msUpdateEventTime(
 }
 
 export async function msDeleteEvent(accessToken: string, eventId: string): Promise<void> {
-  const res = await fetch(`${GRAPH}/me/events/${encodeURIComponent(eventId)}`, {
+  const res = await timedFetch(`${GRAPH}/me/events/${encodeURIComponent(eventId)}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${accessToken}` },
   });
