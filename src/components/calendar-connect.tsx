@@ -86,6 +86,7 @@ export function CalendarConnect({
   microsoftReady = false,
   googleReady = false,
   from = "appointments",
+  needsReconnect = false,
 }: {
   clientId: string;
   provider: string | null;
@@ -96,6 +97,8 @@ export function CalendarConnect({
   googleReady?: boolean;
   /** Which portal page the OAuth round-trip returns to. */
   from?: "appointments" | "settings";
+  /** OAuth grant expired or was revoked — show reconnect, not a green "connected". */
+  needsReconnect?: boolean;
 }) {
   const fromQs = from === "settings" ? "&from=settings" : "";
   const [choice, setChoice] = useState<string>("");
@@ -111,6 +114,43 @@ export function CalendarConnect({
 
   const connected = provider === "google" || provider === "calcom" || provider === "microsoft";
 
+  const label =
+    provider === "google" ? "Google Calendar" : provider === "microsoft" ? "Outlook / Microsoft 365" : "Cal.com";
+  const reconnectHref =
+    provider === "google"
+      ? `/api/calendar/google/connect?client=${clientId}${fromQs}`
+      : provider === "microsoft"
+        ? `/api/calendar/microsoft/connect?client=${clientId}${fromQs}`
+        : null;
+
+  if (connected && needsReconnect) {
+    return (
+      <Card className="border-amber-500/40 bg-amber-500/5">
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="flex items-center gap-3">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-400">
+              <CalendarClock className="size-4" />
+            </div>
+            <div className="text-sm">
+              <p className="font-medium">{label} needs to be reconnected</p>
+              <p className="text-muted-foreground">
+                The connection expired, so your AI will take a message instead of offering times that would fail to book.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {reconnectHref ? (
+              <Button nativeButton={false} render={<Link href={reconnectHref} prefetch={false} />}>
+                Reconnect
+              </Button>
+            ) : null}
+            <DisconnectButton clientId={clientId} />
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
   if (connected) {
     return (
       <Card className="border-emerald-500/30 bg-emerald-500/5">
@@ -120,14 +160,7 @@ export function CalendarConnect({
               <CalendarCheck className="size-4" />
             </div>
             <div className="text-sm">
-              <p className="font-medium">
-                {provider === "google"
-                  ? "Google Calendar"
-                  : provider === "microsoft"
-                    ? "Outlook / Microsoft 365"
-                    : "Cal.com"}{" "}
-                connected
-              </p>
+              <p className="font-medium">{label} connected</p>
               <p className="text-muted-foreground">
                 {account ? `New bookings sync to ${account}` : "New bookings sync to your calendar"}
               </p>

@@ -444,6 +444,13 @@ export const clients = pgTable(
          */
         winback?: { enabled?: boolean; months?: number; template?: string | null; lastRunMonth?: string | null };
         /**
+         * ISO time we learned the connected calendar's OAuth grant is dead
+         * (invalid_grant / revoked). Cleared on reconnect or disconnect.
+         * Dedupe state for owner + operator alerts so a busy day of calls
+         * does not spam. No migration: jsonb flag only.
+         */
+        calendarNeedsReconnectAt?: string | null;
+        /**
          * Hours after a visit ends before the review request goes out (Pro;
          * lib/review-requests.ts REVIEW_DELAY_OPTIONS). Unset = 2. The switch
          * and link stay in clients.review_requests_enabled / review_url.

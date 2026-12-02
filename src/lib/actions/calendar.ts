@@ -16,6 +16,7 @@ import {
   normalizeBusyIds,
 } from "@/lib/busy-calendars";
 import { type ActionState } from "./types";
+import { clearCalendarNeedsReconnect } from "@/lib/calendar-disconnect";
 
 /**
  * Connect a Cal.com calendar (the universal bridge — Cal.com itself syncs with
@@ -75,6 +76,7 @@ export async function connectCalcomAction(
     calendarConnectedAt: new Date(),
     calendarBusyIds: null,
   });
+  await clearCalendarNeedsReconnect(clientId);
   // Booking just became possible — republish so the agent starts offering it.
   await applyClientEdit(user, clientId);
   revalidatePath("/portal", "layout");
@@ -110,6 +112,7 @@ export async function disconnectCalendarAction(formData: FormData): Promise<void
     calendarConnectedAt: null,
     calendarBusyIds: null,
   });
+  await clearCalendarNeedsReconnect(clientId);
   await applyClientEdit(user, clientId);
   revalidatePath("/portal", "layout");
 }
