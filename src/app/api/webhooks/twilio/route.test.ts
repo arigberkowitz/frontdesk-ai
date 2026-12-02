@@ -37,6 +37,8 @@ vi.mock("@/lib/env", () => ({
   webhookUrl: (p: string) => `https://frontdeskai.company${p}`,
 }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+const handleOwnerText = vi.fn(async (_i: Record<string, unknown>) => ({ handled: false }) as { handled: boolean; reply?: string });
+vi.mock("@/lib/owner-text-changes", () => ({ handleOwnerText: (i: Record<string, unknown>) => handleOwnerText(i) }));
 vi.mock("@/lib/data/audit", () => ({ audit: vi.fn() }));
 vi.mock("@/lib/data/sms-optouts", () => ({
   recordOptOut,
@@ -94,6 +96,7 @@ beforeEach(() => {
     f.mockClear();
   }
   ownLine.mockReset().mockResolvedValue(null);
+  handleOwnerText.mockReset().mockResolvedValue({ handled: false });
   storeInboundMessage.mockImplementation(async () => {
     calls.push("store");
     return { owner: OWNER, isNew: true };
@@ -280,6 +283,49 @@ describe("Twilio inbound webhook", () => {
       await POST(twilioRequest(toOwn("Running 5 min late")));
       expect(ownLine).not.toHaveBeenCalled();
       expect(storeInboundMessage.mock.calls[0][0]).toMatchObject({ to: DEDICATED, kind: "reply" });
+    });
+  });
+
+  describe("owner commands by text", () => {
+    it("a handled owner command replies with the confirmation (XML-escaped) and is NOT stored as a customer reply", async () => {
+      handleOwnerText.mockResolvedValue({ handled: true, reply: "Done — Closed Thu, Dec 3. Reply UNDO & it's gone." });
+      const res = await POST(twilioRequest(inbound("Closed tomorrow")));
+      expect(res.status).toBe(200);
+      const xml = await res.text();
+      expect(xml).toContain("<Message>Done — Closed Thu, Dec 3. Reply UNDO &amp; it&apos;s gone.</Message>");
+      expect(handleOwnerText).toHaveBeenCalledWith({
+        from: "+14155550100",
+        to: "+18885550000",
+        body: "Closed tomorrow",
+        messageSid: "SM_1",
+      });
+      expect(storeInboundMessage).not.toHaveBeenCalled();
+      expect(sendEmail).not.toHaveBeenCalled();
+    });
+
+    it("a replayed command answers with an empty response", async () => {
+      handleOwnerText.mockResolvedValue({ handled: true, reply: "" });
+      const xml = await (await POST(twilioRequest(inbound("UNDO")))).text();
+      expect(xml).not.toContain("<Message>");
+    });
+
+    it("anything that isn't a command carries on exactly as before", async () => {
+      await POST(twilioRequest(inbound("Can we do 3pm?")));
+      expect(storeInboundMessage).toHaveBeenCalledTimes(1);
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it("STOP is never intercepted: compliance first, the owner handler isn't even asked", async () => {
+      await POST(twilioRequest(inbound("STOP")));
+      expect(recordOptOut).toHaveBeenCalled();
+      expect(handleOwnerText).not.toHaveBeenCalled();
+    });
+
+    it("if the owner handler throws, the text still gets its normal handling", async () => {
+      handleOwnerText.mockRejectedValue(new Error("boom"));
+      const res = await POST(twilioRequest(inbound("Can we do 3pm?")));
+      expect(res.status).toBe(200);
+      expect(storeInboundMessage).toHaveBeenCalledTimes(1);
     });
   });
 });

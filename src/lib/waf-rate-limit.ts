@@ -22,6 +22,8 @@ export const WAF_RATE_LIMIT_IDS = {
   chat: "public-chat",
   /** Public /contact form (email to the operator). */
   contact: "public-contact",
+  /** Public /calculator "email me this breakdown" form. */
+  calculator: "public-calculator",
   /** Public /intake/[token] form (can trigger a paid website scrape). */
   intake: "public-intake",
   /** Signed-in browser test call: POST /api/clients/:id/test-call (Retell). */

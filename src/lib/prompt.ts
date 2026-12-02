@@ -29,6 +29,12 @@ export interface PromptClient {
   guidance?: string | null;
   /** Company-authored rules for how the assistant should book. */
   bookingInstructions?: string | null;
+  /**
+   * Short-lived notices the owner texted in ("Closed Thu, Dec 3", "Out of the
+   * 2-hour package"), already filtered to the ones still in effect
+   * (owner-text-notices.ts). They override the hours and services below.
+   */
+  ownerNotices?: string[];
   /** "all_calls" (24/7 receptionist) or "missed_only" (backup for missed calls). */
   answeringMode?: string | null;
   /** "Human touch": proactively offer a real person, not just on request. */
@@ -403,6 +409,7 @@ export function buildGeneralPrompt(input: BuildPromptInput): string {
   const disclosure = resolveDisclosureLine(client);
   const guidance = ownerText(client.guidance);
   const bookingInstructions = ownerText(client.bookingInstructions);
+  const ownerNotices = (client.ownerNotices ?? []).map((n) => ownerLine(n)).filter(Boolean);
   // Three states, stored as a mode. `humanHandoffEnabled` still governs whether
   // the agent OFFERS a person unprompted; the mode governs whether it may
   // connect one at all.
@@ -625,6 +632,13 @@ The current time at the business is {{current_time${tzVar}}}.
 The next 14 days at the business, for working out dates and weekdays:
 {{current_calendar${tzVar}}}
 ${
+  ownerNotices.length
+    ? `
+# Right-now updates from ${client.name} (these override the hours, services and FAQ below)
+${ownerNotices.map((n) => `- ${n}`).join("\n")}
+`
+    : ""
+}${
   guidance
     ? `
 # What ${client.name} wants you to say (follow this closely, within the Rules at the end)

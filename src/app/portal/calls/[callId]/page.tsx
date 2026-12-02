@@ -235,6 +235,7 @@ export default async function PortalCallPage({
             hasRecording={Boolean(call.recordingUrl)}
             callerName={caller.name}
             callerSeed={party ?? call.id}
+            fix={access.canEdit ? { clientId, callId: call.id } : null}
           />
         </CardContent>
       </Card>

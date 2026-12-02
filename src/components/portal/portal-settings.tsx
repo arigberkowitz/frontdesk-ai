@@ -203,6 +203,20 @@ export function AlertsForm({ client, isAdmin = true }: { client: Client; isAdmin
               Preview this morning&apos;s briefing
             </a>
           </div>
+          <div id="day-recap" className="scroll-mt-24">
+            <Field
+              label="End-of-day text recap"
+              hint="One short text each evening (between 5 and 8 PM your time): today's calls, bookings with their value, and who needs a call back — with their number to tap. Skipped on days with nothing to report. Sent to your alert phone."
+            >
+              <NativeSelect
+                name="dayRecapTextEnabled"
+                defaultValue={client.setupFlags?.dayRecapText === true ? "on" : "off"}
+              >
+                <option value="on">On — text me a recap every evening</option>
+                <option value="off">Off — no evening recap</option>
+              </NativeSelect>
+            </Field>
+          </div>
           <div className="flex justify-end">
             <SubmitButton pending={alertsPending}>Save</SubmitButton>
           </div>

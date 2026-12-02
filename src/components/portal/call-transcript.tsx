@@ -5,6 +5,8 @@ import { clock, type Turn } from "@/lib/call-moment";
 import { cn } from "@/lib/utils";
 import { Sparkles } from "lucide-react";
 import { InitialsAvatar } from "@/components/portal/visual";
+import { FixAnswer } from "@/components/portal/fix-answer";
+import { precedingCallerQuestion } from "@/lib/fix-answer-text";
 
 /**
  * The transcript as a conversation, not a wall of text: the AI on the left,
@@ -17,8 +19,11 @@ export function CallTranscript({
   hasRecording,
   callerName,
   callerSeed,
+  fix,
 }: {
   turns: Turn[];
+  /** When set, agent turns get a "Fix this answer" action (owners who can edit). */
+  fix?: { clientId: string; callId: string } | null;
   /** Shown as initials beside the caller's turns (display only). */
   callerName?: string | null;
   callerSeed?: string | null;
@@ -91,6 +96,15 @@ export function CallTranscript({
                   </span>
                 ) : null}
               </div>
+              {isAgent && fix ? (
+                <FixAnswer
+                  clientId={fix.clientId}
+                  callId={fix.callId}
+                  turnIndex={i}
+                  agentText={t.text}
+                  suggestedQuestion={precedingCallerQuestion(turns, i)}
+                />
+              ) : null}
             </div>
           </li>
         );

@@ -37,6 +37,7 @@ export const PUBLIC_TOP_LEVEL_SEGMENTS = [
   "sign-up",
   "intake",
   "contact",
+  "calculator",
   "privacy",
   "sms-consent",
   "terms",

@@ -23,6 +23,7 @@ import { logger } from "@/lib/logger";
 /** Crontab (UTC) of each job — the union of its vercel.json entries. */
 export const CRON_SCHEDULES: Record<string, string> = {
   "health-check": "30 13 * * *",
+  "day-recap": "50 0-5,21-23 * * *",
   "quote-followup": "40 1,3,5,15,17,19,21,23 * * *",
   retention: "45 12 * * *",
   digest: "0 14 * * *",

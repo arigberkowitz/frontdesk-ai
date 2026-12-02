@@ -17,7 +17,15 @@ const LIGHT_ONLY_PREFIXES = PROTECTED_ROUTE_PATTERNS.map((p) => p.replace("(.*)"
   (p) => p !== "/api",
 );
 
+/**
+ * Public pages designed light-only (no dark variant), so they stay light for
+ * every visitor: the missed-call calculator.
+ */
+const LIGHT_ONLY_PUBLIC_PREFIXES = ["/calculator"];
+
 export function isLightOnlyPath(pathname: string | null | undefined): boolean {
   if (!pathname) return false;
-  return LIGHT_ONLY_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  return [...LIGHT_ONLY_PREFIXES, ...LIGHT_ONLY_PUBLIC_PREFIXES].some(
+    (p) => pathname === p || pathname.startsWith(`${p}/`),
+  );
 }
