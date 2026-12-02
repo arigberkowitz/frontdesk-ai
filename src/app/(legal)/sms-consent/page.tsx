@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { env } from "@/lib/env";
+import { linkConsentQuestion } from "@/lib/caller-links";
 import { QUOTE_CONSENT_QUESTION } from "@/lib/revenue/quote-consent";
 import { FOLLOWUP_CONSENT_QUESTION, MESSAGE_CONSENT_QUESTION } from "@/lib/text-consent-asks";
 
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
   alternates: { canonical: `${env.APP_URL.replace(/\/$/, "")}/sms-consent` },
 };
 
-const UPDATED = "November 27, 2026";
+const UPDATED = "December 2, 2026";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -42,11 +43,14 @@ export default function SmsConsentPage() {
           <p>
             FrontDesk AI provides an AI phone receptionist to small businesses. When you call a
             business that uses the service, the business may send you text messages, but only the
-            kinds you agreed to on that call. There are four kinds, each with its own yes:{" "}
-            <strong>booking texts</strong>, <strong>message texts</strong>,{" "}
-            <strong>quote follow-up</strong>, and <strong>follow-up texts</strong> (win-back,
-            review requests and &ldquo;you&rsquo;re due&rdquo; reminders). Agreeing to one never
-            signs you up for another.
+            kinds you agreed to on that call. Each kind has its own yes:{" "}
+            <strong>booking texts</strong> (confirmations, reminders, and a requested follow-up
+            about that visit), <strong>message texts</strong>,{" "}
+            <strong>quote follow-up</strong>, <strong>follow-up texts</strong> (win-back,
+            review requests and &ldquo;you&rsquo;re due&rdquo; reminders), and{" "}
+            <strong>one-time link texts</strong> when you ask to be sent a booking, photo-upload,
+            intake-form, or website link during the call. Agreeing to one never signs you up for
+            another.
           </p>
         </Section>
 
@@ -81,12 +85,23 @@ export default function SmsConsentPage() {
           </p>
           <p className="rounded-lg border bg-muted/40 p-4 italic">&ldquo;{FOLLOWUP_CONSENT_QUESTION}&rdquo;</p>
           <p>
+            <strong>One-time link texts</strong> (only if the business has set this up). If you ask
+            to be texted a booking, photo-upload, intake-form, or website link during the call, the
+            AI asks:
+          </p>
+          <p className="rounded-lg border bg-muted/40 p-4 italic">&ldquo;{linkConsentQuestion("Ace Plumbing")}&rdquo;</p>
+          <p>
+            A yes covers only that one text with the link you asked for. It does not sign you up
+            for confirmations, reminders, or follow-ups.
+          </p>
+          <p>
             A caller who texts the business&rsquo;s number first also consents to receive a reply
             to that message. Consent is collected per business; opting in with one business does
             not opt you in with any other. Messages are delivered from a FrontDesk AI messaging
             number operated on behalf of the business, and every message names the business it is
             sent for. <strong>Consent to receive texts is not a condition of purchasing any goods
-            or services</strong>; you can book, leave a message or get a quote without agreeing.
+            or services</strong>; you can book, leave a message, get a quote, or ask for a link
+            without agreeing.
           </p>
         </Section>
 
@@ -113,6 +128,11 @@ export default function SmsConsentPage() {
               been a while. No more than a couple a month, and at most one every few weeks per
               business. Sent only if you said yes to the follow-up question; a yes to booking texts
               alone never covers these.
+            </li>
+            <li>
+              <strong>One-time link texts:</strong> a single text with the booking, photo-upload,
+              intake-form, or website link you asked for during the call. Sent only after you said
+              yes to that text. A yes never covers any other kind of message.
             </li>
             <li>
               <strong>Waitlist and deposit texts:</strong> only when you asked to join a waitlist or a
