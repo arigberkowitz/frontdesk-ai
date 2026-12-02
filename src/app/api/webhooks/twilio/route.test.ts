@@ -148,9 +148,28 @@ describe("Twilio inbound webhook", () => {
     expect(sendEmail).not.toHaveBeenCalled();
   });
 
-  it("HELP: logs the message and still answers with the help text", async () => {
+  it("HELP: logs the message and answers with valid TwiML (ampersands escaped)", async () => {
     const res = await POST(twilioRequest(inbound("HELP")));
     expect(storeInboundMessage.mock.calls[0][0]).toMatchObject({ kind: "help" });
+    const xml = await res.text();
+    expect(xml).toContain("Reply STOP to opt out");
+    expect(xml).not.toMatch(/Msg&data/);
+    expect(xml).toContain("Msg&amp;data");
+    expect(res.headers.get("content-type")).toMatch(/xml/);
+  });
+
+  it("START: replies with a valid TwiML body the carrier can send", async () => {
+    const res = await POST(twilioRequest(inbound("START")));
+    const xml = await res.text();
+    expect(storeInboundMessage.mock.calls[0][0]).toMatchObject({ kind: "opt_in" });
+    expect(xml).toContain("<Message>");
+    expect(xml).toContain("Msg&amp;data");
+    expect(xml).not.toMatch(/Msg&data rates/);
+  });
+
+  it("HELP still auto-replies when Twilio also sends MessageStatus=received", async () => {
+    const res = await POST(twilioRequest({ ...inbound("HELP"), MessageStatus: "received" }));
+    expect(storeInboundMessage).toHaveBeenCalled();
     expect(await res.text()).toContain("Reply STOP to opt out");
   });
 
