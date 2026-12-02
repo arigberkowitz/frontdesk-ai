@@ -103,6 +103,7 @@ export async function runProvision(
       agentName,
       generalPrompt: prompt,
       beginMessage: greeting,
+      recordingNoticeOn: client.recordingDisclosureEnabled,
       escalationNumber: client.escalationNumber,
       handoffMode: client.setupFlags?.handoffMode ?? "always",
       openHoursNote: openHoursSummary(client.businessHours),

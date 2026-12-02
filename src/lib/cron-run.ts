@@ -31,7 +31,7 @@ export const CRON_SCHEDULES: Record<string, string> = {
   "nightly-improve": "0 9 * * *",
   "outbound-recovery": "0 17 * * *",
   "quiet-line": "0 17 * * *",
-  "appointment-reminders": "0 16 * * *",
+  "appointment-reminders": "0 16-19 * * *",
   "review-requests": "0 0-3,13-23 * * *",
   recall: "30 18 * * *",
   "daily-briefing": "0 10-17 * * *",
@@ -40,6 +40,7 @@ export const CRON_SCHEDULES: Record<string, string> = {
   "sms-queue": "2 * * * *",
   "morning-unbooked": "15 12-18 * * *",
   winback: "10 17,20,23 * * *",
+  "message-fallback": "25 * * * *",
 };
 
 /** Minutes a check-in may arrive late before it counts as missed. */

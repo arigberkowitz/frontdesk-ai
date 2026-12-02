@@ -15,6 +15,7 @@ import {
   type WaitlistCandidate,
 } from "@/lib/waitlist";
 import { notifier } from "@/lib/notifier";
+import { withinTextingHours } from "@/lib/appointment-messages";
 import { logger } from "@/lib/logger";
 
 /**
@@ -35,6 +36,15 @@ export async function offerFreedSlot(
   now = new Date(),
 ): Promise<number> {
   if (!client.waitlistEnabled) return 0;
+
+  // A cancellation at 11pm used to text the waitlist at 11pm. Same civilized
+  // window as every other customer text (9 AM–8 PM in the business's time
+  // zone). Outside it nobody is texted and nobody's offer count is spent —
+  // they stay first in line for the next opening.
+  if (!withinTextingHours(now, client.timezone || "America/Los_Angeles")) {
+    logger.info("waitlist.offer.quiet_hours", { clientId: client.id });
+    return 0;
+  }
 
   try {
     const waiting = await listWaiting(client.id, now);
@@ -83,6 +93,8 @@ export async function offerFreedSlot(
       const result = await notifier.sendSms({
         to: entry.customerPhone,
         body,
+        // The same cancellation firing twice must not offer the same slot twice.
+        idempotencyKey: `waitlist_offer:${entry.id}:${opening.startAt.toISOString()}`,
         log: { clientId: client.id, kind: "waitlist_offer" },
       });
       // Nothing left the building, so nothing is recorded and nobody's offer

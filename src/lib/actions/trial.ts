@@ -16,7 +16,8 @@ import { notifier } from "@/lib/notifier";
 import { env } from "@/lib/env";
 import { TRIAL_DAYS } from "@/config/plans";
 import { logger } from "@/lib/logger";
-import { clearAttempts, consumeAttempt, formatRetryAfter } from "@/lib/rate-limit";
+import { formatRetryAfter } from "@/lib/rate-limit";
+import { clearSharedAttempts, consumeSharedAttempt } from "@/lib/rate-limit-shared";
 import { type ActionState } from "./types";
 
 /**
@@ -61,14 +62,19 @@ export async function requestTrialAction(
   });
   if (!client) return { ok: false, error: "Business not found." };
 
-  // Short hand-typed code — throttle so it can't be guessed in a loop.
+  // Short hand-typed code — throttle so it can't be guessed in a loop. Counted
+  // in Postgres (rate-limit-shared.ts): the comp code below grants free service
+  // forever, so the limit must hold across serverless instances. Keyed per
+  // user+business AND per user, so a signup can't reset its budget by
+  // hopping between businesses.
   const throttleKey = `trialcode:${clientId}:${guard.user.id}`;
-  const gate = consumeAttempt(throttleKey);
-  if (!gate.ok) {
+  const gate = await consumeSharedAttempt(throttleKey);
+  const userGate = gate.ok ? await consumeSharedAttempt(`trialcode-user:${guard.user.id}`, 15, 60 * 60_000) : gate;
+  if (!gate.ok || !userGate.ok) {
     logger.warn("trial.request.throttled", { clientId });
     return {
       ok: false,
-      error: `Too many incorrect codes. Try again in ${formatRetryAfter(gate.retryAfterSec)}.`,
+      error: `Too many incorrect codes. Try again in ${formatRetryAfter(gate.ok ? userGate.retryAfterSec : gate.retryAfterSec)}.`,
     };
   }
 
@@ -85,7 +91,7 @@ export async function requestTrialAction(
   // written for.
   const comp = env.COMP_ACCESS_CODE.trim().toUpperCase();
   if (comp && code === comp) {
-    clearAttempts(throttleKey);
+    await clearSharedAttempts(throttleKey);
     await db
       .update(clients)
       .set({
@@ -124,7 +130,7 @@ export async function requestTrialAction(
       error: "That code isn't valid. Double-check it with the person who gave it to you.",
     };
   }
-  clearAttempts(throttleKey);
+  await clearSharedAttempts(throttleKey);
 
   await db.update(clients).set({ trialRequestedAt: new Date() }).where(eq(clients.id, clientId));
 

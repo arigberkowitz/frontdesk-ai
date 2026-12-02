@@ -18,6 +18,12 @@ vi.mock("@/lib/env", () => ({
   integrations: { google: () => true, microsoft: () => true, calcom: () => false },
 }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+const reportCalendarAuthFailure = vi.fn(async (..._a: unknown[]) => ({ notified: true }));
+vi.mock("@/lib/calendar-disconnect", () => ({
+  reportCalendarAuthFailure: (clientId: string, err: unknown, provider: string) =>
+    reportCalendarAuthFailure(clientId, err, provider),
+  clearCalendarNeedsReconnect: vi.fn(async () => {}),
+}));
 const dbSet = vi.fn();
 vi.mock("@/db", () => ({
   db: { update: () => ({ set: (v: unknown) => ({ where: async () => dbSet(v) }) }) },
@@ -31,6 +37,7 @@ const fetchMock = vi.fn();
 beforeEach(() => {
   fetchMock.mockReset();
   dbSet.mockReset();
+  reportCalendarAuthFailure.mockClear();
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -86,7 +93,7 @@ describe("Google provider busy lookup", () => {
     });
   });
 
-  it("a revoked grant surfaces as an error (the booking path turns that into 'not available')", async () => {
+  it("a revoked grant surfaces as an error and reports the disconnect (once the reporter runs)", async () => {
     fetchMock.mockResolvedValueOnce(json({ error: "invalid_grant" }, 400));
     const provider = getBookingProviderForClient({
       id: "c1",
@@ -97,6 +104,8 @@ describe("Google provider busy lookup", () => {
     await expect(
       calendarSlotIsFree(provider, new Date("2031-03-04T20:00:00Z"), new Date("2031-03-04T21:00:00Z")),
     ).rejects.toThrow(/token refresh failed/);
+    expect(reportCalendarAuthFailure).toHaveBeenCalledTimes(1);
+    expect(reportCalendarAuthFailure).toHaveBeenCalledWith("c1", expect.any(Error), "google");
   });
 });
 

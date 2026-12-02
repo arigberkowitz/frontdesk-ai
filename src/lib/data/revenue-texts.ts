@@ -6,6 +6,8 @@ import { logger } from "@/lib/logger";
 import {
   CAPPED_TEXT_KINDS,
   EMPTY_STATS,
+  MARKETING_TEXT_KINDS,
+  MARKETING_WINDOW_DAYS,
   phoneKey,
   type RevenueTextStats,
 } from "@/lib/revenue-texts";
@@ -27,6 +29,8 @@ export interface TextHistory {
   countOfKind: Map<string, number>;
   /** Revenue texts this business sent in the last 24 hours, all kinds. */
   sentLast24h: number;
+  /** Follow-up texts (win-back, review, recall) per phone key in the last 30 days: the "couple a month" cap. */
+  marketingCount: Map<string, number>;
 }
 
 /**
@@ -40,7 +44,9 @@ export async function loadTextHistory(
   opts: { kindWindowDays: number; capWindowDays: number; now?: Date },
 ): Promise<TextHistory> {
   const now = opts.now ?? new Date();
-  const since = new Date(now.getTime() - Math.max(opts.kindWindowDays, opts.capWindowDays, 1) * DAY);
+  const since = new Date(
+    now.getTime() - Math.max(opts.kindWindowDays, opts.capWindowDays, MARKETING_WINDOW_DAYS, 1) * DAY,
+  );
   const rows = await db
     .select({ phone: smsMessages.customerPhone, kind: smsMessages.kind, createdAt: smsMessages.createdAt })
     .from(smsMessages)
@@ -48,7 +54,7 @@ export async function loadTextHistory(
       and(
         eq(smsMessages.clientId, clientId),
         eq(smsMessages.direction, "outbound"),
-        inArray(smsMessages.kind, [...new Set([...CAPPED_TEXT_KINDS, kind])]),
+        inArray(smsMessages.kind, [...new Set([...CAPPED_TEXT_KINDS, ...MARKETING_TEXT_KINDS, kind])]),
         gte(smsMessages.createdAt, since),
       ),
     )
@@ -57,13 +63,16 @@ export async function loadTextHistory(
 
   const capSince = now.getTime() - opts.capWindowDays * DAY;
   const kindSince = now.getTime() - opts.kindWindowDays * DAY;
-  const out: TextHistory = { lastCapped: new Map(), lastOfKind: new Map(), countOfKind: new Map(), sentLast24h: 0 };
+  const out: TextHistory = { lastCapped: new Map(), lastOfKind: new Map(), countOfKind: new Map(), sentLast24h: 0, marketingCount: new Map() };
   for (const r of rows) {
     const key = phoneKey(r.phone);
     if (!key) continue;
     const t = r.createdAt.getTime();
     if (CAPPED_TEXT_KINDS.includes(r.kind ?? "") && t >= capSince && !out.lastCapped.has(key)) {
       out.lastCapped.set(key, r.createdAt);
+    }
+    if (MARKETING_TEXT_KINDS.includes(r.kind ?? "") && t >= now.getTime() - MARKETING_WINDOW_DAYS * DAY) {
+      out.marketingCount.set(key, (out.marketingCount.get(key) ?? 0) + 1);
     }
     if (r.kind === kind && t >= kindSince) {
       if (!out.lastOfKind.has(key)) out.lastOfKind.set(key, r.createdAt);

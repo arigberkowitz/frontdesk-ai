@@ -3,6 +3,7 @@ import { and, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { clients, subscriptions } from "@/db/schema";
 import { getRetellClient } from "@/lib/retell";
+import { getStripe } from "@/lib/stripe";
 import { notifier } from "@/lib/notifier";
 import { env, integrations } from "@/lib/env";
 import { formatPhone } from "@/lib/format";
@@ -31,16 +32,73 @@ export interface TrialLapseResult {
   failed: number;
 }
 
+/**
+ * Is this business paying, or has it ever paid, according to Stripe itself?
+ *
+ * "paying": the subscription is active or in a Stripe trial right now.
+ * "paid_before": a real (over $0) invoice was collected at some point. Older
+ * customers (paid before `first_paid_at` existed) have that column empty, so
+ * without this check "canceled and never paid" matched them and their number
+ * was released three days after they cancelled. Backfills the column.
+ * "unknown": Stripe is configured but didn't answer — don't release on a guess.
+ * "clear": nothing on file, or Stripe confirms no payment.
+ */
+type StripeVerdict = "clear" | "paying" | "paid_before" | "unknown";
+
+async function stripeVerdict(c: {
+  id: string;
+  stripeSubscriptionId: string | null;
+  stripeCustomerId: string | null;
+}): Promise<StripeVerdict> {
+  if (!c.stripeSubscriptionId && !c.stripeCustomerId) return "clear";
+  if (!integrations.stripe()) return "unknown";
+  try {
+    const stripe = getStripe();
+    if (c.stripeSubscriptionId) {
+      try {
+        const sub = await stripe.subscriptions.retrieve(c.stripeSubscriptionId);
+        if (sub.status === "active" || sub.status === "trialing") return "paying";
+      } catch (err) {
+        const code = (err as { code?: string } | null)?.code;
+        if (code !== "resource_missing") throw err;
+      }
+    }
+    const invoices = await stripe.invoices.list({
+      ...(c.stripeCustomerId ? { customer: c.stripeCustomerId } : { subscription: c.stripeSubscriptionId! }),
+      status: "paid",
+      limit: 100,
+    });
+    const paid = invoices.data.find((i) => (i.amount_paid ?? 0) > 0);
+    if (paid) {
+      await db
+        .update(subscriptions)
+        .set({ firstPaidAt: sql`coalesce(${subscriptions.firstPaidAt}, ${new Date(paid.created * 1000).toISOString()}::timestamptz)` })
+        .where(eq(subscriptions.clientId, c.id));
+      return "paid_before";
+    }
+    return "clear";
+  } catch (err) {
+    logger.warn("trial.lapsed.stripe_check_failed", {
+      clientId: c.id,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return "unknown";
+  }
+}
+
 export async function runTrialLapse(now = new Date()): Promise<TrialLapseResult> {
   const cutoff = new Date(now.getTime() - LAPSE_GRACE_DAYS * 24 * 60 * 60 * 1000);
 
   const columns = {
     id: clients.id,
     name: clients.name,
+    status: clients.status,
     ownerEmail: clients.ownerEmail,
     phone: clients.retellPhoneNumber,
     setupFlags: clients.setupFlags,
     subStatus: subscriptions.status,
+    stripeSubscriptionId: subscriptions.stripeSubscriptionId,
+    stripeCustomerId: subscriptions.stripeCustomerId,
   };
   // Trial ended past the grace, still holding a number, not comped, and no
   // subscription that's active or in a Stripe trial.
@@ -85,16 +143,23 @@ export async function runTrialLapse(now = new Date()): Promise<TrialLapseResult>
     if (c.setupFlags?.comped) continue;
     const phone = c.phone!;
     try {
-      if (integrations.retell()) {
-        try {
-          await getRetellClient().phoneNumber.delete(phone);
-        } catch (err) {
-          // Already gone at the vendor is the same outcome as released.
-          const msg = err instanceof Error ? err.message : String(err);
-          if (!/404|not found/i.test(msg)) throw err;
-        }
+      // Ask Stripe, not just our mirror: a customer who has just paid (or has
+      // ever paid) may not be reflected in our rows yet — the webhook can be
+      // seconds behind this job. If Stripe can't be reached the number stays;
+      // tomorrow's run tries again.
+      const verdict = await stripeVerdict(c);
+      if (verdict !== "clear") {
+        logger.info("trial.lapsed.skipped_paying", { clientId: c.id, verdict });
+        if (verdict === "unknown") failed += 1;
+        continue;
       }
-      await db
+
+      // Take the number in ONE conditional statement that re-checks, in the
+      // same instant, that nobody has paid since the SELECT above. Releasing at
+      // the vendor first and updating after left a window in which a payment
+      // webhook could land in between and the customer who just paid lost the
+      // number we were about to hand back.
+      const claimed = await db
         .update(clients)
         .set({
           retellPhoneNumber: null,
@@ -105,7 +170,48 @@ export async function runTrialLapse(now = new Date()): Promise<TrialLapseResult>
           // new number can be announced as new — see forwarding-change.ts.
           setupFlags: sql`jsonb_set(jsonb_set(coalesce(${clients.setupFlags}, '{}'::jsonb), '{trialLapsedAt}', to_jsonb(${now.toISOString()}::text)), '{releasedNumber}', to_jsonb(${phone}::text))`,
         })
-        .where(eq(clients.id, c.id));
+        .where(
+          and(
+            eq(clients.id, c.id),
+            eq(clients.retellPhoneNumber, phone),
+            eq(clients.status, c.status),
+            isNull(clients.deletedAt),
+            sql`coalesce(${clients.setupFlags}->>'comped', 'false') <> 'true'`,
+            sql`not exists (
+              select 1 from subscriptions s
+              where s.client_id = ${clients.id}
+                and s.deleted_at is null
+                and (s.status in ('active', 'trialing') or s.first_paid_at is not null)
+            )`,
+          ),
+        )
+        .returning({ id: clients.id });
+      if (claimed.length === 0) {
+        logger.info("trial.lapsed.claim_lost", { clientId: c.id });
+        continue;
+      }
+
+      if (integrations.retell()) {
+        try {
+          await getRetellClient().phoneNumber.delete(phone);
+        } catch (err) {
+          // Already gone at the vendor is the same outcome as released.
+          const msg = err instanceof Error ? err.message : String(err);
+          if (!/404|not found/i.test(msg)) {
+            // Still ours at the vendor: give the business its number back so
+            // tomorrow's run retries, instead of orphaning a number we pay for.
+            await db
+              .update(clients)
+              .set({
+                retellPhoneNumber: phone,
+                status: c.status,
+                setupFlags: sql`coalesce(${clients.setupFlags}, '{}'::jsonb) - 'trialLapsedAt'`,
+              })
+              .where(and(eq(clients.id, c.id), isNull(clients.retellPhoneNumber)));
+            throw err;
+          }
+        }
+      }
       released += 1;
       logger.info("trial.lapsed.number_released", { clientId: c.id, phone });
 

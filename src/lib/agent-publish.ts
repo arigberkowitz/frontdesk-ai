@@ -9,7 +9,13 @@ import {
   openingLine,
   withRequiredDisclosure,
 } from "@/lib/prompt";
-import { agentConversationSettings, agentSpeechSettings, buildAgentTools, getRetellClient } from "@/lib/retell";
+import {
+  agentConversationSettings,
+  agentSpeechSettings,
+  buildAgentTools,
+  getRetellClient,
+} from "@/lib/retell";
+import { agentRecordingSettings } from "@/lib/recording-policy";
 import { env, integrations } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { planAccessFor } from "@/lib/plan-access";
@@ -138,9 +144,9 @@ async function isOnBillingHold(client: {
   id: string;
   status: string;
   trialEndsAt: Date | null;
-  setupFlags: { comped?: boolean; stripeUnpaidAt?: string } | null;
+  setupFlags: { comped?: boolean; stripeUnpaidAt?: string; trialMinuteCapAt?: string } | null;
 }): Promise<boolean> {
-  if (client.status === "trial" && !client.trialEndsAt) return false;
+  if (client.status === "trial" && !client.trialEndsAt && !client.setupFlags?.trialMinuteCapAt) return false;
   if (client.status !== "trial" && client.status !== "live") return false;
   try {
     const [sub] = await db
@@ -155,6 +161,7 @@ async function isOnBillingHold(client: {
       trialEndsAt: client.trialEndsAt,
       subscriptionStatus: sub?.status ?? null,
       stripeUnpaid: Boolean(client.setupFlags?.stripeUnpaidAt),
+      minuteCapReached: Boolean(client.setupFlags?.trialMinuteCapAt),
     });
   } catch (err) {
     logger.warn("agent.billing_hold_check_failed", {
@@ -175,6 +182,10 @@ export async function syncAgentPrompt(orgId: string, clientId: string): Promise<
   // FAQ answering, no texting. Resume or paying re-syncs and everything comes
   // straight back.
   if (client.status === "paused" || (await isOnBillingHold(client))) {
+    // The recording policy applies whatever the receptionist is doing.
+    if (client.retellAgentId) {
+      await getRetellClient().agent.update(client.retellAgentId, agentRecordingSettings(client.recordingDisclosureEnabled));
+    }
     await getRetellClient().llm.update(client.retellLlmId, {
       general_prompt: `You are the answering service for ${client.name}. The business has TEMPORARILY TURNED OFF its automated receptionist. Apologize briefly, say the team will call back, and take a message: ask for the caller's name, then their phone number (one question at a time, read the number back), then a one-sentence reason for the call. Do not answer questions about prices, hours, or services. Do not book appointments. Keep the whole call under a minute.`,
       begin_message: withRequiredDisclosure(
@@ -200,6 +211,8 @@ export async function syncAgentPrompt(orgId: string, clientId: string): Promise<
     await getRetellClient().agent.update(client.retellAgentId, {
       ...agentSpeechSettings(client.languages),
       ...agentConversationSettings(client.timezone),
+      // Notice off → Retell must not keep recordings either (CA two-party consent).
+      ...agentRecordingSettings(client.recordingDisclosureEnabled),
     });
   }
 

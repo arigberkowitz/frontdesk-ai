@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { appointments, leads, type CallOutcome, type NewCall } from "@/db/schema";
 import { extractCallInsights } from "@/lib/agents/extract";
 import { verifyRetellSignature } from "@/lib/retell";
+import { stripRecording } from "@/lib/recording-policy";
 import { getClientByRetellAgentId } from "@/lib/data/clients";
 import { upsertCallByRetellId } from "@/lib/data/calls";
 import { analyzeCall } from "@/lib/call-health";
@@ -14,6 +15,7 @@ import { claimInboundTestCall } from "@/lib/forwarding-test";
 import { notifyOwnerCallProblem } from "@/lib/notify";
 import { recapKindFor, transferStatus, type RecapKind } from "@/lib/call-recap";
 import { sendCallRecap } from "@/lib/call-recap-send";
+import { fillLeadGapsFromCall } from "@/lib/data/leads";
 import {
   deleteWebhookEvent,
   markWebhookProcessed,
@@ -21,6 +23,7 @@ import {
 } from "@/lib/data/webhook-events";
 import { isAfterHours } from "@/lib/hours-util";
 import { logger } from "@/lib/logger";
+import { slimRetellPayload } from "@/lib/retell-payload";
 import { emitWebhook } from "@/lib/webhooks-emit";
 
 // node:crypto (signature verify) — force the Node runtime.
@@ -246,14 +249,19 @@ export async function POST(req: Request): Promise<Response> {
       startAt,
       endAt: call.end_timestamp ? new Date(call.end_timestamp) : null,
       durationSec: call.duration_ms ? Math.round(call.duration_ms / 1000) : null,
-      recordingUrl: call.recording_url ?? null,
+      // A business with the recording notice off hasn't told callers they're
+      // recorded, so we keep no audio link either (the agent is also told not
+      // to store recordings: agentRecordingSettings).
+      recordingUrl: client.recordingDisclosureEnabled === false ? null : (call.recording_url ?? null),
       transcript: call.transcript ?? null,
       summary: analysis.call_summary ?? null,
       sentiment: mapSentiment(analysis.user_sentiment),
       retellCostCents:
         call.call_cost?.combined_cost != null ? Math.round(call.call_cost.combined_cost) : null,
       isAfterHours: isAfterHours(startAt, client.timezone, client.businessHours),
-      rawPayload: payload,
+      rawPayload: slimRetellPayload(
+        client.recordingDisclosureEnabled === false ? stripRecording(payload) : payload,
+      ),
     };
 
     // A number the owner blocked is normally turned away before the AI answers
@@ -287,6 +295,23 @@ export async function POST(req: Request): Promise<Response> {
           .then(({ provisionNumberIfUnlocked }) => provisionNumberIfUnlocked(clientId))
           .catch((err) =>
             logger.warn("webhook.retell.trial_number_failed", {
+              clientId,
+              error: err instanceof Error ? err.message : String(err),
+            }),
+          ),
+      );
+    }
+
+    // A free trial pays nothing but every minute costs us. After each ended call
+    // check its running total against the trial allowance; past it the AI drops
+    // to taking messages (trial-minute-cap.ts). After the response, never blocking it.
+    if (event === "call_ended" && client.status === "trial") {
+      const clientId = client.id;
+      after(() =>
+        import("@/lib/trial-minute-cap")
+          .then(({ enforceTrialMinuteCap }) => enforceTrialMinuteCap(clientId))
+          .catch((err) =>
+            logger.warn("webhook.retell.trial_cap_failed", {
               clientId,
               error: err instanceof Error ? err.message : String(err),
             }),
@@ -376,6 +401,14 @@ export async function POST(req: Request): Promise<Response> {
               }),
             );
           }
+          // The message the agent saved on the live call is the source of truth;
+          // the analysis only fills in what it left blank (never overwrites).
+          await fillLeadGapsFromCall(callDbId).catch((err) =>
+            logger.warn("webhook.retell.lead_enrich_failed", {
+              callId: callDbId,
+              error: err instanceof Error ? err.message : String(err),
+            }),
+          );
           if (pending) await sendCallRecap(client, callDbId, pending);
           if (textBack) {
             const { considerMissedCall } = await import("@/lib/agents/missed-call-callback");

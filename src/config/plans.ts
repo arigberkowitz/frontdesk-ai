@@ -143,6 +143,18 @@ export const DEFAULT_PLAN: PlanKey = "pro";
 export const TRIAL_DAYS = 14;
 
 /**
+ * Minutes of calls a free trial may use before its AI drops to taking messages
+ * only (lib/trial-minute-cap.ts), whatever day of the 14 it is.
+ *
+ * A trial pays nothing, and every minute costs us ~COST_ASSUMPTIONS.retellPerMinuteCents.
+ * Someone forwarding a busy line to a trial could run up hundreds of dollars of
+ * Retell minutes in two weeks. 150 minutes (~$20 of vendor cost) is plenty to
+ * hear the product work on real calls and below the Missed-Call Rescue plan's
+ * own 200 included minutes. Paying lifts it immediately.
+ */
+export const TRIAL_MINUTE_CAP = 150;
+
+/**
  * How far past its included minutes a business may go before anyone is told.
  * 10 = Rescue 220, Starter 550, Pro 2,750. A busy week shouldn't trigger an
  * email; a business living well above its plan should. One constant, so the

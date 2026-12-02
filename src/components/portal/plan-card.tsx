@@ -23,8 +23,8 @@ export function PlanCard({
   paidMonthlyCents = null,
 }: {
   /**
-   * What their subscription charges per month (yearly = 10 months), from the
-   * subscription row. Earlier customers keep the price they signed at, so this
+   * The monthly equivalent of what their subscription charges (a yearly plan
+   * is its yearly price / 12), from the subscription row. Earlier customers keep the price they signed at, so this
    * wins over today's list price for the plan they're on.
    */
   paidMonthlyCents?: number | null;
@@ -47,6 +47,10 @@ export function PlanCard({
   const per = interval === "year" ? "/yr" : "/mo";
   const tax = plusTax ? " + applicable tax" : "";
   const price = (cents: number) => fmt(interval === "year" ? cents * 10 : cents) + per + tax;
+  // The stored value is a monthly equivalent (yearly price / 12), so a yearly
+  // plan's charge is 12 of them. List prices (`price`) are on the 10-month basis.
+  const paidPrice = (monthlyEquivalentCents: number) =>
+    fmt(interval === "year" ? monthlyEquivalentCents * 12 : monthlyEquivalentCents) + per + tax;
   const others = planList().filter((p) => p.key !== plan);
   const bar =
     usage.tone === "over" ? "bg-red-500" : usage.tone === "near" ? "bg-amber-500" : "bg-emerald-500";
@@ -58,7 +62,7 @@ export function PlanCard({
       <CardHeader>
         <CardTitle>Your plan: {current?.name ?? plan}</CardTitle>
         <CardDescription>{current
-            ? `${price(paidMonthlyCents ?? current.monthlyPriceCents)}${interval === "year" ? " (billed yearly)" : ""} · no overage charges`
+            ? `${paidMonthlyCents != null ? paidPrice(paidMonthlyCents) : price(current.monthlyPriceCents)}${interval === "year" ? " (billed yearly)" : ""} · no overage charges`
             : null}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

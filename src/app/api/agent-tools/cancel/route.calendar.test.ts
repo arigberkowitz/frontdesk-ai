@@ -21,7 +21,14 @@ let authResult: Record<string, unknown>;
 const cancelled: string[] = [];
 const cancelBooking = vi.fn(async (..._a: unknown[]) => {});
 
-vi.mock("next/server", () => ({ after: vi.fn() }));
+const afterCallbacks: Array<() => unknown> = [];
+vi.mock("next/server", () => ({ after: (fn: () => unknown) => void afterCallbacks.push(fn) }));
+// The event id is cleared on the appointment once the event is gone.
+const rowUpdates: Array<Record<string, unknown>> = [];
+vi.mock("@/db", () => ({
+  db: { update: () => ({ set: (v: Record<string, unknown>) => ({ where: async () => void rowUpdates.push(v) }) }) },
+}));
+vi.mock("@/lib/data/clients", () => ({ getClientByIdUnsafe: async () => null }));
 vi.mock("@/lib/env", () => ({ env: { AGENT_TOOLS_SECRET: "s" }, integrations: { twilio: () => true } }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/agent-tools-auth", () => ({ authorizeAgentTool: async () => authResult }));
@@ -53,6 +60,8 @@ const req = () => new Request("https://app.test/api/agent-tools/cancel", { metho
 
 beforeEach(() => {
   cancelled.length = 0;
+  afterCallbacks.length = 0;
+  rowUpdates.length = 0;
   cancelBooking.mockReset();
 });
 
@@ -73,5 +82,41 @@ describe("cancel tool × connected calendar", () => {
     const body = await (await POST(req())).json();
     expect(body.success).toBe(true);
     expect(cancelled).toEqual(["appt-1"]);
+  });
+
+  it("an event that is already gone (404 / 410) is a successful removal, not an error", async () => {
+    cancelBooking.mockRejectedValueOnce(new Error("Cal.com /bookings/evt-1/cancel failed: 404"));
+    authResult = { ok: true, client: CLIENT, channel: "voice", args: {}, call: { fromNumber: "+14155550100" } };
+    const body = await (await POST(req())).json();
+    expect(body.success).toBe(true);
+    expect(cancelBooking).toHaveBeenCalledTimes(1);
+    expect(afterCallbacks).toHaveLength(1); // only the slot-freed offer, no retry
+    expect(rowUpdates).toContainEqual(expect.objectContaining({ externalBookingId: null }));
+  });
+
+  it("a successful delete clears the event id so nothing retries it", async () => {
+    authResult = { ok: true, client: CLIENT, channel: "voice", args: {}, call: { fromNumber: "+14155550100" } };
+    await POST(req());
+    expect(rowUpdates).toContainEqual(expect.objectContaining({ externalBookingId: null }));
+  });
+
+  it("a failed delete is retried after the reply, so the slot isn't lost for good", async () => {
+    vi.useFakeTimers();
+    try {
+      cancelBooking.mockRejectedValueOnce(new Error("Google event delete failed: 500")).mockResolvedValueOnce(undefined);
+      authResult = { ok: true, client: CLIENT, channel: "voice", args: {}, call: { fromNumber: "+14155550100" } };
+      const body = await (await POST(req())).json();
+      expect(body.success).toBe(true);
+      expect(cancelled).toEqual(["appt-1"]);
+      expect(cancelBooking).toHaveBeenCalledTimes(1);
+      expect(rowUpdates).toEqual([]); // id kept: the event is still there
+      const done = Promise.all(afterCallbacks.map((f) => f()));
+      await vi.advanceTimersByTimeAsync(2_500);
+      await done;
+      expect(cancelBooking).toHaveBeenCalledTimes(2);
+      expect(rowUpdates).toContainEqual(expect.objectContaining({ externalBookingId: null }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

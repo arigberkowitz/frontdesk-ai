@@ -1182,3 +1182,49 @@ pending): Google stays `calendar.events` + `calendar.freebusy`, Microsoft stays
   approve the number. It flips by itself when SMS_ENABLED is on. The static one-pager PDF carries
   the same footnote and must be re-rendered (`sales/render-onepager.sh`) without it when texting
   goes live.
+
+## Texts & legal hardening (audit t296u)
+
+- **Plain-language opt-outs count** (`src/lib/optout-phrases.ts`, used by `optOutKeyword` in the Twilio
+  webhook). FCC 2025: revocation by any reasonable means. English ("please stop texting me", "don't text
+  me", "take me off your list", "opt out", …) and Spanish ("basta", "detener", "no más mensajes", "dejen de
+  escribir", "dar de baja", …). Deliberately not opt-outs: appointment chatter ("I'll stop by", "quiero
+  cancelar mi cita", "don't text me before 9am"). The carrier keywords (incl. a bare "cancel") behave as before.
+- **AI voice calls honour the same do-not-contact lists** (`src/lib/voice-call-gate.ts`): STOP/plain-language
+  opt-outs and the business's blocked numbers, on both the automatic callback and the manual "AI calls them"
+  button. There is no National DNC registry integration. "Call my phone" only dials a number the business has on
+  file (alert phone, alert contacts, staff) and opens with the AI + recording disclosure.
+- **Scheduled texts can't double-send.** `notifier.sendSms({ idempotencyKey })` claims a row in
+  `sms_send_claims` (atomic `INSERT … ON CONFLICT DO NOTHING`) before sending; the SMS queue flush claims each
+  row `queued → sending` first. Fail-open if the table isn't migrated (`drizzle/manual/0025_sms_send_claims.sql`).
+  Quote follow-ups, morning-unbooked, daily briefing, rebooking offers and call recaps already had their own claims.
+- **Waitlist offers respect 9 AM–8 PM local**; outside it nobody is texted and nobody's offer count is spent.
+- **"A couple a month" is a hard cap**: at most 2 follow-up texts (win-back + review request + recall combined) per
+  person per business per rolling 30 days (`MARKETING_TEXT_KINDS`, `MAX_MARKETING_TEXTS_PER_WINDOW`).
+- **Recording notice off → no stored recordings.** The Retell agent gets `data_storage_setting:
+  "basic_attributes_only"` (on every provision/sync, including paused agents); notice on → `"everything"`.
+  Retell has no per-agent "record off" switch. Our webhook still gets the transcript and analysis, but the
+  recording URL is dropped from the call row for those businesses. Re-run "Update all agents now" after deploy.
+- **Emails carry `List-Unsubscribe` (mailto) and the postal address** from `BUSINESS_POSTAL_ADDRESS`. No address
+  is ever invented; unset = the footer omits it and a warning is logged. No `List-Unsubscribe-Post`: that needs an
+  https one-click endpoint plus an email suppression list, which doesn't exist yet.
+
+## Billing, cost and security audit fixes (fix/billing-costs-and-security)
+
+- **Number release is claimed atomically and checked against Stripe** (`trial-lapse.ts`): one
+  conditional UPDATE...RETURNING claims the row (not active/trialing, never paid), after a live
+  Stripe status + paid-invoice check (backfilling `first_paid_at`). Stripe unreachable = skip, retry
+  tomorrow. Pre-November accounts no longer get a number pulled on a 3-day cancel grace.
+- **Trials have a cost cap** (`TRIAL_MINUTE_CAP` in `config/plans.ts`, 150 min): reached = the agent
+  switches to take-a-message via the existing billing hold (no dropped callers); cleared by paying.
+  Closed accounts release their numbers at close time and a daily sweep finishes any stragglers.
+- **Plan is resolved from the Stripe price, not checkout metadata** (metadata never changes on a
+  Customer Portal switch). Yearly MRR divides by 12 (`mrr-math.ts`); the old /10 was the "2 months
+  free" billing rule applied to the displayed monthly figure.
+- **Upgrades invoice immediately** (`always_invoice` + `error_if_incomplete`); downgrades and trial
+  switches keep `create_prorations`. Stripe Products are deterministic ids created once.
+- **Operator powers need an agency org or the super admin**, not just `users.role = operator`.
+- **CSP is enforced** in production (still report-only under `next dev`); `media-src` allows
+  Retell's two S3 audio hosts.
+- **Edit / trial / comp code attempts are counted in Postgres** (`rate_limit_buckets`, manual
+  migration `0025`), with an in-memory fallback if the table doesn't exist yet.

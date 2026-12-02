@@ -228,7 +228,12 @@ async function sendQuietAlert(
   const sms = client.escalationNumber?.trim();
   if (sms && client.smsAlertsEnabled) {
     const body = `${client.name}: your AI hasn't taken a call since ${when}. Forwarding may be off — from your business phone, ${fwd.short} to turn it back on.`;
-    const result = await notifier.sendSms({ to: sms, body });
+    const result = await notifier.sendSms({
+      to: sms,
+      body,
+      // One quiet-line alert per business per day, claimed atomically.
+      idempotencyKey: `quiet_line:${client.id}:${new Date().toISOString().slice(0, 10)}`,
+    });
     await db.insert(notifications).values({
       clientId: client.id,
       type: "system",

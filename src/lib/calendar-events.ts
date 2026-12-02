@@ -1,7 +1,8 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appointments, type Appointment } from "@/db/schema";
+import { getClientByIdUnsafe } from "@/lib/data/clients";
 import {
   getBookingProviderForClient,
   isOwnCalendarProvider,
@@ -262,4 +263,114 @@ export async function moveAppointmentEvent(
     }
   }
   return result;
+}
+
+/* ------------------------- taking an event back off ------------------------ */
+
+export type RemoveEventResult =
+  /** The event is gone (deleted now, or already gone: 404 / 410). */
+  | "removed"
+  /** This appointment never had a calendar event. */
+  | "none"
+  /** We could not delete it; the event is still on the calendar, blocking the slot. */
+  | "failed";
+
+/** A provider's "no such event" — the outcome a cancel wants anyway. */
+function alreadyGone(err: unknown): boolean {
+  return /\b(404|410)\b/.test(errMsg(err));
+}
+
+/**
+ * Delete the calendar event behind an appointment that is being cancelled.
+ *
+ * A cancelled appointment whose event is left on Google / Outlook still shows
+ * as busy there, and availability reads the calendar — so that slot is never
+ * offered again. Every cancel path (the AI's cancel tool, the portal button,
+ * a text-back reschedule) goes through here so they all behave the same:
+ *
+ *  - one bounded attempt (the provider calls carry a timeout; a caller may be
+ *    on the line);
+ *  - a missing event (404 / 410) counts as removed, never as a failure;
+ *  - on success the stored event id is cleared, so nothing retries it;
+ *  - on failure the id is KEPT and "failed" is returned, so the caller can
+ *    retry in the background and the nightly sweep (below) can finish the job.
+ *
+ * Never throws: the local cancel stands whatever the calendar does.
+ */
+export async function removeAppointmentEvent(
+  client: Conn & { timezone: string },
+  appt: Pick<Appointment, "id" | "externalBookingId"> & Partial<Pick<Appointment, "zoomMeetingId">>,
+  reason: string,
+  opts: { provider?: BookingProvider | null } = {},
+): Promise<RemoveEventResult> {
+  if (!appt.externalBookingId) return "none";
+  const provider = resolveProvider(client, opts.provider);
+  if (!provider) {
+    logger.warn("calendar.events.cancel_no_provider", {
+      clientId: client.id,
+      appointmentId: appt.id,
+      detail: "The calendar isn't connected (or can't be read), so the event could not be deleted.",
+    });
+    return "failed";
+  }
+  try {
+    await provider.cancelBooking(appt.externalBookingId, reason);
+  } catch (err) {
+    if (!alreadyGone(err)) {
+      logger.error("calendar.events.cancel_failed", {
+        clientId: client.id,
+        appointmentId: appt.id,
+        externalBookingId: appt.externalBookingId,
+        error: errMsg(err),
+        detail: "The event is still on the owner's calendar — it will be retried.",
+      });
+      return "failed";
+    }
+    logger.info("calendar.events.cancel_already_gone", { clientId: client.id, appointmentId: appt.id });
+  }
+  // The Zoom meeting made for this appointment goes too (best-effort).
+  if (appt.zoomMeetingId) {
+    await discardZoomMeeting({ ...client, name: client.name ?? "" }, appt.zoomMeetingId).catch(() => undefined);
+  }
+  await setEventOnRow(client.id, appt.id, null, undefined);
+  return "removed";
+}
+
+/**
+ * Finish the deletions that failed at cancel time. Looks at appointments
+ * cancelled in the last two weeks that still carry an event id and are not yet
+ * long past, and tries each once more. Run from a daily cron; bounded.
+ */
+export async function sweepCancelledAppointmentEvents(
+  now: Date = new Date(),
+  limit = 100,
+): Promise<{ checked: number; removed: number; failed: number }> {
+  const rows = await db
+    .select()
+    .from(appointments)
+    .where(
+      and(
+        eq(appointments.status, "cancelled"),
+        isNotNull(appointments.externalBookingId),
+        gte(appointments.startAt, new Date(now.getTime() - 24 * 3_600_000)),
+        gte(appointments.updatedAt, new Date(now.getTime() - 14 * 86_400_000)),
+        sql`${appointments.deletedAt} is null`,
+      ),
+    )
+    .limit(limit);
+  const clientCache = new Map<string, Awaited<ReturnType<typeof getClientByIdUnsafe>>>();
+  let removed = 0;
+  let failed = 0;
+  for (const appt of rows) {
+    let client = clientCache.get(appt.clientId);
+    if (client === undefined) {
+      client = await getClientByIdUnsafe(appt.clientId);
+      clientCache.set(appt.clientId, client);
+    }
+    if (!client) continue;
+    const r = await removeAppointmentEvent(client, appt, "Cancelled via FrontDesk AI");
+    if (r === "removed") removed++;
+    else if (r === "failed") failed++;
+  }
+  return { checked: rows.length, removed, failed };
 }

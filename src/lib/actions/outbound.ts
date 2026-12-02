@@ -14,6 +14,7 @@ import { withinTextingHours } from "@/lib/appointment-messages";
 import { env, integrations } from "@/lib/env";
 import { toE164, formatPhone } from "@/lib/format";
 import { logger } from "@/lib/logger";
+import { aiCallBlockMessage, aiCallBlockReason } from "@/lib/voice-call-gate";
 import { type ActionState } from "./types";
 
 /**
@@ -67,6 +68,11 @@ export async function callLeadWithAiAction(
   if (!(await planAccessFor(client)).has("outbound_ai_calls")) {
     return { ok: false, error: UPGRADE_MESSAGES.outbound_ai_calls };
   }
+
+  // An AI-voiced call is a robocall: never ring someone who opted out (STOP or
+  // a plain-language request) or whom the business blocked.
+  const block = await aiCallBlockReason(client, to);
+  if (block) return { ok: false, error: aiCallBlockMessage(block) };
 
   // Your AI calls from your number, so their phone shows the business they
   // rang — and a callback to it reaches the receptionist rather than nothing.

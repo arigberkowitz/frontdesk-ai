@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getCurrentDbUser, getPortalEditAccess, resolvePortalClient } from "@/lib/auth-guard";
+import { getCurrentDbUser, getPortalEditAccess, resolvePortalClient, withEffectiveRole } from "@/lib/auth-guard";
 import { getClientByIdUnsafe } from "@/lib/data/clients";
 import { DEFAULT_VOICE_ID, listRetellVoices } from "@/lib/retell";
 import { env, integrations } from "@/lib/env";
@@ -39,7 +39,7 @@ export default async function PortalGuidelinesPage({
   const { billing, plans } = await searchParams;
   const { clientId } = await resolvePortalClient();
   const editAccess = await getPortalEditAccess(clientId);
-  const [client, me] = await Promise.all([getClientByIdUnsafe(clientId), getCurrentDbUser()]);
+  const [client, me] = await Promise.all([getClientByIdUnsafe(clientId), getCurrentDbUser().then(withEffectiveRole)]);
   if (!client) notFound();
 
   // Operators AND the business's own admin manage activation. Whether the admin

@@ -3,27 +3,48 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@sentry/nextjs", () => ({ captureCheckIn: vi.fn(), captureException: vi.fn(), flush: vi.fn() }));
 vi.mock("@/lib/cron-auth", () => ({ authorizeCron: () => null }));
 
-const { runRetention, runWaitlistHousekeeping, runTrialLapse, runTrialHold, runTrialReminders } = vi.hoisted(() => ({
+const {
+  runRetention,
+  runWaitlistHousekeeping,
+  runTrialLapse,
+  runTrialHold,
+  runTrialReminders,
+  sweepClosedAccountNumbers,
+  liveReleaseDeps,
+  runTrialMinuteCapSweep,
+  purgeExpiredRateLimits,
+} = vi.hoisted(() => ({
   runRetention: vi.fn(),
   runWaitlistHousekeeping: vi.fn(),
   runTrialLapse: vi.fn(),
   runTrialHold: vi.fn(),
   runTrialReminders: vi.fn(),
+  sweepClosedAccountNumbers: vi.fn(),
+  liveReleaseDeps: vi.fn(),
+  runTrialMinuteCapSweep: vi.fn(),
+  purgeExpiredRateLimits: vi.fn(),
 }));
 vi.mock("@/lib/retention", () => ({ runRetention }));
 vi.mock("@/lib/agents/waitlist-housekeeping", () => ({ runWaitlistHousekeeping }));
 vi.mock("@/lib/trial-lapse", () => ({ runTrialLapse, runTrialHold }));
 vi.mock("@/lib/lifecycle", () => ({ runTrialReminders }));
+vi.mock("@/lib/account-close-numbers", () => ({ sweepClosedAccountNumbers, liveReleaseDeps }));
+vi.mock("@/lib/trial-minute-cap", () => ({ runTrialMinuteCapSweep }));
+vi.mock("@/lib/rate-limit-shared", () => ({ purgeExpiredRateLimits }));
 
 import { GET } from "./route";
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  runRetention.mockReset().mockResolvedValue({ clientsPurged: 2, webhookPayloadsCleared: 5 });
+  runRetention.mockReset().mockResolvedValue({ clientsPurged: 2, webhookPayloadsCleared: 5, callRawPayloadsCleared: 4 });
   runWaitlistHousekeeping.mockReset().mockResolvedValue({ expired: 1, requeued: 1 });
   runTrialLapse.mockReset().mockResolvedValue({ released: 1, failed: 0 });
   runTrialHold.mockReset().mockResolvedValue({ held: 2, failed: 0 });
   runTrialReminders.mockReset().mockResolvedValue({ sent: 3, failed: 0 });
+  liveReleaseDeps.mockReset().mockResolvedValue({});
+  sweepClosedAccountNumbers.mockReset().mockResolvedValue({ released: 1, failed: 0 });
+  runTrialMinuteCapSweep.mockReset().mockResolvedValue({ capped: 1, failed: 0 });
+  purgeExpiredRateLimits.mockReset().mockResolvedValue(7);
 });
 
 const call = () => GET(new Request("https://x.test/api/cron/retention"));
@@ -38,6 +59,10 @@ describe("retention cron", () => {
       trialNumbersReleased: 1,
       trialHeldMessagesOnly: 2,
       trialRemindersSent: 3,
+      callRawPayloadsCleared: 4,
+      closedAccountNumbersReleased: 1,
+      trialMinuteCapped: 1,
+      rateLimitBucketsPurged: 7,
     });
   });
 

@@ -44,6 +44,7 @@ export default async function PortalSettingsCalendarPage({
         account={client.calendarAccount ?? null}
         microsoftReady={integrations.microsoft()}
         googleReady={integrations.google()}
+        needsReconnect={Boolean(client.setupFlags?.calendarNeedsReconnectAt)}
         from="settings"
       />
       {integrations.zoom() ? (

@@ -378,6 +378,12 @@ export const clients = pgTable(
          */
         trialHoldAt?: string;
         /**
+         * An unpaid trial used its minute allowance (TRIAL_MINUTE_CAP,
+         * lib/trial-minute-cap.ts), so its agent now takes messages only —
+         * the same hold as an ended trial. ISO; paying clears it.
+         */
+        trialMinuteCapAt?: string;
+        /**
          * Paused by the trial-lapse job (number released), not by the owner.
          * Paying clears it and turns the receptionist back on; an owner's own
          * pause is never undone by a payment.
@@ -468,6 +474,13 @@ export const clients = pgTable(
          * history lives in sms_messages (kind "winback").
          */
         winback?: { enabled?: boolean; months?: number; template?: string | null; lastRunMonth?: string | null };
+        /**
+         * ISO time we learned the connected calendar's OAuth grant is dead
+         * (invalid_grant / revoked). Cleared on reconnect or disconnect.
+         * Dedupe state for owner + operator alerts so a busy day of calls
+         * does not spam. No migration: jsonb flag only.
+         */
+        calendarNeedsReconnectAt?: string | null;
         /**
          * Hours after a visit ends before the review request goes out (Pro;
          * lib/review-requests.ts REVIEW_DELAY_OPTIONS). Unset = 2. The switch
@@ -1592,6 +1605,22 @@ export const callKnowledgeGaps = pgTable(
   ],
 );
 
+/**
+ * Send claims: the database-level "this exact text has already been taken"
+ * ledger for scheduled SMS. Vercel crons are at-least-once and the cron
+ * schedules overlap (a retry, two schedules, a slow run still going when the
+ * next fires), and every sender used to read "has this been sent?" and then
+ * send — so two runs both saw "no" and both texted. A row here is inserted
+ * with ON CONFLICT DO NOTHING *before* the send; only the run whose insert
+ * succeeds may send. Its own table, written fail-open, so the code can ship
+ * before the migration. (drizzle/manual/0025_sms_send_claims.sql)
+ */
+export const smsSendClaims = pgTable("sms_send_claims", {
+  /** e.g. "appointment_reminder:<appointmentId>:<startAt>" */
+  key: text("key").primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** QA supervisor output: per-call grade + flags feeding the operator review
  *  queue and the nightly improvement loop. */
 export const callGrades = pgTable(
@@ -1801,6 +1830,22 @@ export type NewReminder = typeof reminders.$inferInsert;
 export type SmsMessageRow = typeof smsMessages.$inferSelect;
 export type SmsThreadRow = typeof smsThreads.$inferSelect;
 export type CallCallbackRow = typeof callCallbacks.$inferSelect;
+/**
+ * Shared attempt counters for guess-able secrets (staff edit code, trial code,
+ * comp code): lib/rate-limit-shared.ts. One row per throttle key, counted with
+ * an atomic upsert so every serverless instance sees the same number.
+ * Migration: drizzle/manual/0025_rate_limit_buckets.sql.
+ */
+export const rateLimitBuckets = pgTable(
+  "rate_limit_buckets",
+  {
+    key: text("key").primaryKey(),
+    count: integer("count").notNull().default(0),
+    resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("rate_limit_buckets_reset_at_idx").on(t.resetAt)],
+);
+
 export type RebookOfferRow = typeof rebookOffers.$inferSelect;
 export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
 export type NewSmsMessageRow = typeof smsMessages.$inferInsert;

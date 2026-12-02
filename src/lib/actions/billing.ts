@@ -15,11 +15,46 @@ import { logger } from "@/lib/logger";
 import { PLANS, type PlanKey } from "@/config/plans";
 import { type ActionState } from "./types";
 import { intervalPriceCents, verifiedStripePriceId, type PriceReader } from "@/lib/stripe-prices";
+import { changePlanBillingParams, isCardError, isUpgrade } from "@/lib/plan-change";
+import { ensureProduct, productIdFor, type ProductStore } from "@/lib/stripe-products";
 import {
   checkoutAutomaticTaxParams,
   inlinePriceTaxBehavior,
   subscriptionAutomaticTaxParams,
 } from "@/lib/stripe-automatic-tax";
+import { EXISTING_SUB_STATUSES } from "@/lib/billing-subscription";
+
+
+const ALREADY_SUBSCRIBED =
+  "You're already on a plan — nothing more to pay. Switch plans from Settings → Your plan.";
+const ALREADY_SUBSCRIBED_OPERATOR =
+  "This business already has a subscription. Switch plans or open the billing portal instead of starting a second checkout.";
+
+/** The Stripe customer to reuse, and whether a second checkout would stack subscriptions. */
+async function existingBillingCustomer(clientId: string): Promise<{
+  stripeCustomerId: string | null;
+  blocksCheckout: boolean;
+}> {
+  const [row] = await db
+    .select({
+      stripeCustomerId: subscriptions.stripeCustomerId,
+      stripeSubscriptionId: subscriptions.stripeSubscriptionId,
+      status: subscriptions.status,
+    })
+    .from(subscriptions)
+    .where(eq(subscriptions.clientId, clientId))
+    .limit(1);
+  return {
+    stripeCustomerId: row?.stripeCustomerId ?? null,
+    blocksCheckout: Boolean(row?.stripeSubscriptionId && row.status && EXISTING_SUB_STATUSES.has(row.status)),
+  };
+}
+
+function checkoutCustomerParams(email: string | null | undefined, stripeCustomerId: string | null) {
+  // Prefer the existing Stripe customer so a re-subscribe doesn't mint a second one.
+  return stripeCustomerId ? { customer: stripeCustomerId } : { customer_email: email || undefined };
+}
+
 
 /**
  * Stripe's tax code for business-use SaaS.
@@ -40,7 +75,7 @@ const priceMismatch = (detail: Record<string, unknown>) => logger.warn("billing.
  * otherwise an inline price for exactly that amount.
  */
 async function recurringLineItem(
-  stripe: PriceReader,
+  stripe: PriceReader & ProductStore,
   planKey: PlanKey,
   planName: string,
   interval: "month" | "year",
@@ -48,19 +83,33 @@ async function recurringLineItem(
 ) {
   const price = await verifiedStripePriceId(stripe, planKey, interval, priceMismatch);
   if (price) return { quantity: 1, price };
+  // Reuse one Stripe Product per plan+interval. `product_data` would mint a
+  // new Product on every single checkout.
+  const product = await planProductId(stripe, planKey, planName, interval);
   return {
     quantity: 1,
     price_data: {
       currency: "usd",
       unit_amount: amount,
       recurring: { interval },
-      product_data: {
-        name: `FrontDesk AI — ${planName} (${interval}ly)`,
-        tax_code: SAAS_TAX_CODE,
-      },
+      product,
       ...inlinePriceTaxBehavior(),
     },
   };
+}
+
+/** The reusable Stripe Product for a plan + interval (created on first use). */
+async function planProductId(
+  stripe: ProductStore,
+  planKey: PlanKey,
+  planName: string,
+  interval: "month" | "year",
+): Promise<string> {
+  return ensureProduct(stripe, {
+    id: productIdFor(planKey, interval),
+    name: `FrontDesk AI — ${planName} (${interval}ly)`,
+    taxCode: SAAS_TAX_CODE,
+  });
 }
 
 /**
@@ -86,6 +135,11 @@ export async function startCheckoutAction(
   const client = await getClient(user.orgId, clientId);
   if (!client) return { ok: false, error: "Client not found." };
 
+  const existing = await existingBillingCustomer(clientId);
+  if (existing.blocksCheckout) {
+    return { ok: false, error: ALREADY_SUBSCRIBED_OPERATOR };
+  }
+
   // Yearly = 10 months' price (two months free).
   const recurringAmount = intervalPriceCents(planKey, interval);
 
@@ -103,7 +157,11 @@ export async function startCheckoutAction(
                 price_data: {
                   currency: "usd",
                   unit_amount: plan.setupFeeCents,
-                  product_data: { name: "One-time setup fee", tax_code: SAAS_TAX_CODE },
+                  product: await ensureProduct(stripe, {
+                    id: productIdFor("setup_fee"),
+                    name: "One-time setup fee",
+                    taxCode: SAAS_TAX_CODE,
+                  }),
                   ...inlinePriceTaxBehavior(),
                 },
               },
@@ -111,7 +169,7 @@ export async function startCheckoutAction(
           : []),
       ],
       allow_promotion_codes: true,
-      customer_email: client.ownerEmail || undefined,
+      ...checkoutCustomerParams(client.ownerEmail, existing.stripeCustomerId),
       success_url: `${env.APP_URL}/clients/${clientId}?billing=success`,
       cancel_url: `${env.APP_URL}/clients/${clientId}?billing=cancel`,
       metadata: { clientId, plan: planKey, interval },
@@ -180,8 +238,9 @@ export async function startSelfServeCheckoutAction(
   // click could still open a new checkout, and Stripe would happily start a
   // SECOND subscription for the same business.
   const trialState = await getTrialState(clientId);
-  if (trialState.subscribed || trialState.comped) {
-    return { ok: false, error: "You're already on a plan — nothing more to pay. Switch plans from Settings → Your plan." };
+  const existing = await existingBillingCustomer(clientId);
+  if (trialState.subscribed || trialState.comped || existing.blocksCheckout) {
+    return { ok: false, error: ALREADY_SUBSCRIBED };
   }
 
   const recurringAmount = intervalPriceCents(planKey, interval);
@@ -198,7 +257,7 @@ export async function startSelfServeCheckoutAction(
         await recurringLineItem(stripe, planKey, plan.name, interval, recurringAmount),
       ],
       allow_promotion_codes: true,
-      customer_email: client.ownerEmail || undefined,
+      ...checkoutCustomerParams(client.ownerEmail, existing.stripeCustomerId),
       success_url: `${env.APP_URL}/portal/guidelines?billing=success`,
       cancel_url: `${env.APP_URL}/portal/guidelines?billing=cancel`,
       metadata: { clientId, plan: planKey, interval, selfServe: "true" },
@@ -304,46 +363,63 @@ export async function changePlanAction(_prev: ActionState, formData: FormData): 
     const item = current.items.data[0];
     if (!item) return { ok: false, error: "Couldn't read your current plan. Reach us from Settings → Help." };
     const interval = item.price.recurring?.interval === "year" ? "year" : "month";
+    // Upgrades bill the price difference NOW. With plain "create_prorations"
+    // the difference only lands on the next renewal's invoice, so someone could
+    // upgrade, use the better plan, close the account, and never pay for it.
+    // "error_if_incomplete": if that invoice can't be paid (card declined) the
+    // switch is refused instead of leaving them on the bigger plan unpaid.
+    // Downgrades keep plain proration: the credit rolls onto the next invoice.
+    const upgrade = isUpgrade({
+      currentAmountCents: item.price.unit_amount,
+      currentPlan: sub.plan as PlanKey | null,
+      nextPlan: planKey,
+      interval,
+    });
+    const billingParams = changePlanBillingParams(upgrade, { trialing: sub.status === "trialing" });
     // A named Stripe Price, when one is configured, same as checkout uses.
     // Only if it still charges the current list price; see verifiedStripePriceId.
     const namedPrice = await verifiedStripePriceId(stripe, planKey, interval, priceMismatch);
     if (namedPrice) {
       await stripe.subscriptions.update(sub.subId, {
         items: [{ id: item.id, price: namedPrice }],
-        proration_behavior: "create_prorations",
+        ...billingParams,
         metadata: { ...current.metadata, clientId, plan: planKey },
         ...subscriptionAutomaticTaxParams(),
       });
-      void audit({ clientId, actor: guard.user.id, action: "billing.plan_changed", detail: { from: sub.plan, to: planKey } });
+      void audit({ clientId, actor: guard.user.id, action: "billing.plan_changed", detail: { from: sub.plan, to: planKey, upgrade } });
       return { ok: true, message: `Switched to ${plan.name}. Your receptionist updates in a minute.` };
     }
-    const product = await stripe.products.create({
-      name: `FrontDesk AI — ${plan.name} (${interval}ly)`,
-      tax_code: SAAS_TAX_CODE,
-    });
+    // Same reusable Product checkout uses — never mint a new one per switch.
+    const product = await planProductId(stripe, planKey, plan.name, interval);
     await stripe.subscriptions.update(sub.subId, {
       items: [
         {
           id: item.id,
           price_data: {
             currency: "usd",
-            product: product.id,
+            product,
             unit_amount: intervalPriceCents(planKey, interval),
             recurring: { interval },
             ...inlinePriceTaxBehavior(),
           },
         },
       ],
-      proration_behavior: "create_prorations",
+      ...billingParams,
       metadata: { ...current.metadata, clientId, plan: planKey },
       ...subscriptionAutomaticTaxParams(),
     });
-    void audit({ clientId, actor: guard.user.id, action: "billing.plan_changed", detail: { from: sub.plan, to: planKey } });
+    void audit({ clientId, actor: guard.user.id, action: "billing.plan_changed", detail: { from: sub.plan, to: planKey, upgrade } });
   } catch (err) {
     logger.error("billing.change_plan.failed", {
       clientId,
       error: err instanceof Error ? err.message : String(err),
     });
+    if (isCardError(err)) {
+      return {
+        ok: false,
+        error: "Your card was declined for the upgrade, so your plan hasn't changed. Update your card under Manage billing and try again.",
+      };
+    }
     return { ok: false, error: "Couldn't change your plan just now. Try again in a moment." };
   }
   return { ok: true, message: `Switched to ${plan.name}. Your receptionist updates in a minute.` };

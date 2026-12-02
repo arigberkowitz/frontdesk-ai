@@ -141,6 +141,23 @@ describe("Twilio inbound webhook", () => {
     expect(sendEmail).not.toHaveBeenCalled();
   });
 
+  it.each(["Please stop texting me", "don't text me again", "take me off your list", "basta", "No más mensajes", "dejen de escribirme"])(
+    "plain-language opt-out %j records an opt-out, stays silent and is filed as opt_out",
+    async (body) => {
+      const res = await POST(twilioRequest(inbound(body)));
+      expect(recordOptOut).toHaveBeenCalledTimes(1);
+      expect(recordOptOut).toHaveBeenCalledWith("+14155550100", "stop", null);
+      expect(storeInboundMessage.mock.calls[0][0]).toMatchObject({ kind: "opt_out", body });
+      expect(await res.text()).toBe('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
+    },
+  );
+
+  it("an ordinary reply that merely contains 'stop' or 'cancel' wording about an appointment is not an opt-out", async () => {
+    await POST(twilioRequest(inbound("I'll stop by at 3pm, thanks")));
+    await POST(twilioRequest(inbound("Quiero cancelar mi cita")));
+    expect(recordOptOut).not.toHaveBeenCalled();
+  });
+
   it("STOP still opts out even when the inbox can't attribute the message", async () => {
     storeInboundMessage.mockResolvedValue({ owner: null, isNew: true });
     await POST(twilioRequest(inbound("stop texting me please")));
@@ -148,9 +165,28 @@ describe("Twilio inbound webhook", () => {
     expect(sendEmail).not.toHaveBeenCalled();
   });
 
-  it("HELP: logs the message and still answers with the help text", async () => {
+  it("HELP: logs the message and answers with valid TwiML (ampersands escaped)", async () => {
     const res = await POST(twilioRequest(inbound("HELP")));
     expect(storeInboundMessage.mock.calls[0][0]).toMatchObject({ kind: "help" });
+    const xml = await res.text();
+    expect(xml).toContain("Reply STOP to opt out");
+    expect(xml).not.toMatch(/Msg&data/);
+    expect(xml).toContain("Msg&amp;data");
+    expect(res.headers.get("content-type")).toMatch(/xml/);
+  });
+
+  it("START: replies with a valid TwiML body the carrier can send", async () => {
+    const res = await POST(twilioRequest(inbound("START")));
+    const xml = await res.text();
+    expect(storeInboundMessage.mock.calls[0][0]).toMatchObject({ kind: "opt_in" });
+    expect(xml).toContain("<Message>");
+    expect(xml).toContain("Msg&amp;data");
+    expect(xml).not.toMatch(/Msg&data rates/);
+  });
+
+  it("HELP still auto-replies when Twilio also sends MessageStatus=received", async () => {
+    const res = await POST(twilioRequest({ ...inbound("HELP"), MessageStatus: "received" }));
+    expect(storeInboundMessage).toHaveBeenCalled();
     expect(await res.text()).toContain("Reply STOP to opt out");
   });
 

@@ -28,6 +28,16 @@ export interface ReminderCandidate {
 export const QUIET_BEFORE_HOUR = 9;
 export const QUIET_AFTER_HOUR = 20;
 
+/**
+ * UTC hours the appointment-reminder cron is registered at in vercel.json.
+ * A single 16:00 UTC run is 8am Pacific in winter (PST, UTC-8), which
+ * `withinTextingHours` rejects — so West Coast (and Alaska / Hawaii)
+ * businesses got no reminders all winter. These later hours land at or
+ * after 9am local year-round in every US zone; earlier slots still send
+ * for Eastern / Central / Mountain. Idempotency is `textsAlreadySent`.
+ */
+export const REMINDER_CRON_UTC_HOURS = [16, 17, 18, 19] as const;
+
 export function withinTextingHours(now: Date, timeZone: string): boolean {
   const hour = Number(
     new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", hour12: false }).format(now),

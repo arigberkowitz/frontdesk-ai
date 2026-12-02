@@ -21,6 +21,9 @@ const getAvailability = vi.fn(async (q: { rangeStart: string; rangeEnd: string; 
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/agent-tools-auth", () => ({ authorizeAgentTool: async () => ({ ok: true, client: CLIENT, args }) }));
 vi.mock("@/lib/data/availability-blocks", () => ({ listActiveBlocks: async () => [] }));
+let existingAppts: Array<{ startAt: Date; endAt: Date | null; serviceId: string | null; providerId: string | null }> = [];
+vi.mock("@/lib/data/appointments", () => ({ listAppointmentsInRange: async () => existingAppts }));
+vi.mock("@/lib/data/providers", () => ({ listProviders: async () => [] }));
 vi.mock("@/lib/booking", () => ({ getBookingProviderForClient: () => ({ isConfigured: () => true, getAvailability }) }));
 
 const { POST } = await import("./route");
@@ -35,9 +38,14 @@ describe("check-availability honours the requested day", () => {
     const body = await call();
     expect(body.status).toBe("ok");
     expect(body.timezone).toBe("America/Los_Angeles");
-    expect(body.available_slots[0]).toEqual({ start: "2026-10-15T10:00:00-07:00", label: "Thursday, October 15 at 10:00 AM" });
+    // Busy 9:00–10:00, and a 15-minute gap is kept after it: first offer is 10:30.
+    expect(body.available_slots[0]).toEqual({ start: "2026-10-15T10:30:00-07:00", label: "Thursday, October 15 at 10:30 AM" });
     for (const s of body.available_slots) expect(s.label).toMatch(/^Thursday, October 15 at/);
-    expect(body.available_slots.map((s: { start: string }) => s.start)).not.toContain("2026-10-15T09:30:00-07:00");
+    const starts = body.available_slots.map((s: { start: string }) => s.start);
+    expect(starts).not.toContain("2026-10-15T09:30:00-07:00");
+    expect(starts).not.toContain("2026-10-15T10:00:00-07:00");
+    // One day only: still a mix of morning and afternoon, not the first eight steps.
+    expect(starts.some((t: string) => t >= "2026-10-15T12:00:00-07:00")).toBe(true);
   });
   it("no date_range keeps the next-7-days window, starting Wednesday 9 AM PT", async () => {
     args = { service: "Consult" };
@@ -49,5 +57,34 @@ describe("check-availability honours the requested day", () => {
     const body = await call();
     expect(body.status).toBe("all_booked");
     expect(body.say).toMatch(/day\(s\) they asked for/);
+  });
+});
+
+describe("which times the agent is offered", () => {
+  it("spreads the eight offers over several days and both halves of the day", async () => {
+    args = { service: "Consult" };
+    const body = await call();
+    expect(body.available_slots).toHaveLength(8);
+    const days = new Set(body.available_slots.map((s: { start: string }) => s.start.slice(0, 10)));
+    expect(days.size).toBeGreaterThanOrEqual(3);
+    const hours = body.available_slots.map((s: { start: string }) => Number(s.start.slice(11, 13)));
+    expect(hours.some((h: number) => h < 12)).toBe(true);
+    expect(hours.some((h: number) => h >= 12)).toBe(true);
+  });
+
+  it("never offers a time that is booked in FrontDesk, and keeps a gap around it", async () => {
+    // Wednesday 9:00-9:30 PT booked in our own system only (calendar shows nothing).
+    existingAppts = [{ startAt: new Date("2026-10-14T16:00:00Z"), endAt: new Date("2026-10-14T16:30:00Z"), serviceId: null, providerId: null }];
+    try {
+      args = { service: "Consult", date_range: "Wednesday" };
+      const body = await call();
+      const starts = body.available_slots.map((s: { start: string }) => s.start);
+      expect(starts).not.toContain("2026-10-14T09:00:00-07:00");
+      // The slot right after it sits inside the 15-minute gap, so it is skipped too.
+      expect(starts).not.toContain("2026-10-14T09:30:00-07:00");
+      expect(starts[0]).toBe("2026-10-14T10:00:00-07:00");
+    } finally {
+      existingAppts = [];
+    }
   });
 });

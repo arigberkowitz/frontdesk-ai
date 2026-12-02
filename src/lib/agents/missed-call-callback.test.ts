@@ -280,6 +280,16 @@ describe("AI phone callback", () => {
     expect(m.createPhoneCall).not.toHaveBeenCalled();
   });
 
+  it("never dials (or texts) a number on the business's blocked list", async () => {
+    m.env.MISSED_CALL_AI_CALLBACKS = true;
+    m.client!.missedCallAiCallbacksEnabled = true;
+    m.client!.setupFlags = { blockedNumbers: ["+14155550100"] };
+    const r = await considerMissedCall("call1", DAYTIME);
+    expect(r).toMatch(/^skipped:/);
+    expect(m.createPhoneCall).not.toHaveBeenCalled();
+    expect(m.sendSms).not.toHaveBeenCalled();
+  });
+
   it("falls back to the text when the plan lacks outbound calls or the call fails", async () => {
     m.env.MISSED_CALL_AI_CALLBACKS = true;
     m.client!.missedCallAiCallbacksEnabled = true;

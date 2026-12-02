@@ -4,6 +4,9 @@ import { runTrialHold, runTrialLapse } from "@/lib/trial-lapse";
 import { runTrialReminders } from "@/lib/lifecycle";
 import { cronRoute } from "@/lib/cron-run";
 import { runSteps } from "@/lib/cron-steps";
+import { liveReleaseDeps, sweepClosedAccountNumbers } from "@/lib/account-close-numbers";
+import { purgeExpiredRateLimits } from "@/lib/rate-limit-shared";
+import { runTrialMinuteCapSweep } from "@/lib/trial-minute-cap";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -33,14 +36,21 @@ export const GET = cronRoute("retention", async () => {
     held: () => runTrialHold(),
     // And the two check-in emails before that point (7 days out, 1 day out).
     reminders: () => runTrialReminders(),
+    // Closed accounts must not keep a phone number (it bills every month): finish
+    // any whose release failed at close time, or that closed before releases ran.
+    closedNumbers: async () => sweepClosedAccountNumbers(await liveReleaseDeps()),
+    // Backstop for the per-call trial minute cap (trial-minute-cap.ts).
+    trialCap: () => runTrialMinuteCapSweep(),
+    rateLimits: () => purgeExpiredRateLimits().then((n) => ({ purged: n })),
   });
-  const { purge, waitlist, lapsed, held, reminders } = results;
+  const { purge, waitlist, lapsed, held, reminders, closedNumbers, trialCap, rateLimits } = results;
   return Response.json(
     {
       ok: failed.length === 0,
       ...(failed.length > 0 ? { failedSteps: failed } : {}),
       clientsPurged: purge?.clientsPurged ?? 0,
       webhookPayloadsCleared: purge?.webhookPayloadsCleared ?? 0,
+      callRawPayloadsCleared: purge?.callRawPayloadsCleared ?? 0,
       waitlistExpired: waitlist?.expired ?? 0,
       waitlistRequeued: waitlist?.requeued ?? 0,
       trialNumbersReleased: lapsed?.released ?? 0,
@@ -49,6 +59,11 @@ export const GET = cronRoute("retention", async () => {
       trialHoldFailed: held?.failed ?? 0,
       trialRemindersSent: reminders?.sent ?? 0,
       trialRemindersFailed: reminders?.failed ?? 0,
+      closedAccountNumbersReleased: closedNumbers?.released ?? 0,
+      closedAccountNumbersFailed: closedNumbers?.failed ?? 0,
+      trialMinuteCapped: trialCap?.capped ?? 0,
+      trialMinuteCapFailed: trialCap?.failed ?? 0,
+      rateLimitBucketsPurged: rateLimits?.purged ?? 0,
     },
     { status: failed.length === 0 ? 200 : 500 },
   );
