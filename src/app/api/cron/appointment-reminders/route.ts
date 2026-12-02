@@ -1,5 +1,5 @@
 import { sendAppointmentReminders } from "@/lib/appointment-texts";
-import { authorizeCron } from "@/lib/cron-auth";
+import { cronRoute } from "@/lib/cron-run";
 
 export const runtime = "nodejs";
 // Sweeping every client takes longer than the default 10s ceiling, and hitting
@@ -14,12 +14,9 @@ export const maxDuration = 300;
  * client is then checked against its own local clock before anyone is texted,
  * because a reminder that arrives at 4am is worse than no reminder.
  */
-export async function GET(req: Request): Promise<Response> {
-  const denied = authorizeCron(req, "appointment-reminders");
-  if (denied) return denied;
-
+export const GET = cronRoute("appointment-reminders", async () => {
   const result = await sendAppointmentReminders();
   return Response.json({ ok: result.failed === 0, ...result }, {
     status: result.failed === 0 ? 200 : 500,
   });
-}
+});

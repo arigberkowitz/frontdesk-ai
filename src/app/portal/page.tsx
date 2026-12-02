@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
-import { BarChart3, BellRing, Inbox, MessagesSquare, Sparkles, Users } from "lucide-react";
+import { BarChart3, BellRing, Inbox, MessagesSquare, SlidersHorizontal, Sparkles, Users } from "lucide-react";
 import { getPortalEditAccess, resolvePortalClient } from "@/lib/auth-guard";
 import { getClientMetrics, getClientRoi, getClientWeeklyRecap } from "@/lib/data/metrics";
 import { getClientSetupStatus } from "@/lib/data/setup";
@@ -47,7 +47,7 @@ import { Milestones } from "@/components/portal/milestones";
 import { formatCurrencyCents, formatDateTime, formatPhone } from "@/lib/format";
 import { weekOverWeek } from "@/lib/trend";
 import { capVocab, vocabFor } from "@/lib/vocab";
-import { countOnDay, greetingForHour, heroStatus, hourInZone } from "@/lib/portal-hero";
+import { countOnDay, firstLoginLayout, greetingForHour, heroStatus, hourInZone } from "@/lib/portal-hero";
 import { DailyBriefingCard } from "@/components/portal/daily-briefing-card";
 import { getStoredBriefingCard } from "@/lib/data/daily-briefing";
 import { tzTodayKey } from "@/lib/tz";
@@ -235,6 +235,31 @@ export default async function PortalOverviewPage({
     />
   );
 
+  // The optional sections: always shown after the first call; before it they
+  // fold into one closed drawer under the checklist (firstLoginLayout).
+  const layout = firstLoginLayout({ totalCalls: m.totalCalls, show });
+  const dailyBriefing = <DailyBriefingCard card={briefingCard} />;
+  const valueCard = client ? (
+    <Suspense fallback={<ValueCardSkeleton />}>
+      <ValueCardSection client={client} />
+    </Suspense>
+  ) : null;
+  const websiteChatStats = client ? (
+    <Suspense fallback={null}>
+      <WebsiteChatStatsSection client={client} />
+    </Suspense>
+  ) : null;
+  const revenueTexts = client ? (
+    <Suspense fallback={null}>
+      <RevenueTextsSection client={client} />
+    </Suspense>
+  ) : null;
+  const aiFeatures = client ? (
+    <Suspense fallback={<AiFeaturesSkeleton />}>
+      <AiFeaturesSection client={client} isAdmin={editAccess.isAdmin} />
+    </Suspense>
+  ) : null;
+
   return (
     <div className="space-y-8">
       <div className="space-y-4">
@@ -312,7 +337,7 @@ export default async function PortalOverviewPage({
       </div>
 
       {/* Turning the briefing on now lives in the AI features card below. */}
-      <DailyBriefingCard card={briefingCard} />
+      {layout.collapseOptional ? null : dailyBriefing}
 
       {/* Setup first while it's unfinished — it's the one thing a new owner
           has to do. It removes itself once done (or hidden), leaving the
@@ -324,11 +349,7 @@ export default async function PortalOverviewPage({
       />
 
       {/* What Frontdesk did for them this calendar month, in money first. */}
-      {client ? (
-        <Suspense fallback={<ValueCardSkeleton />}>
-          <ValueCardSection client={client} />
-        </Suspense>
-      ) : null}
+      {layout.collapseOptional ? null : valueCard}
 
       {/* The tiles stay even at zero — they're the promise, the picture of
           where the money will show up once the phone rings. */}
@@ -339,11 +360,36 @@ export default async function PortalOverviewPage({
         <MetricCard icon="afterHours" label="After-hours saves" value={String(m.afterHoursCalls)} href="/portal/calls" breakdown={afterHoursBreakdown} spark={series.afterHours} sparkLabels={labelsFor("afterHours", (n) => plural(n, "after-hours call", "after-hours calls"))} trend={trend.afterHours} sparkColor="#f59e0b" className="sm:col-span-2 lg:col-span-1" />
       </div>
 
-      {client ? (
-        <Suspense fallback={null}>
-          <WebsiteChatStatsSection client={client} />
-        </Suspense>
-      ) : null}
+      {layout.collapseOptional ? (
+        <details
+          className="group rounded-xl border bg-card"
+          open={layout.openOptional || undefined}
+          data-testid="first-login-more-options"
+        >
+          <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-4 text-sm [&::-webkit-details-marker]:hidden">
+            <SlidersHorizontal className="size-4 shrink-0 text-muted-foreground" />
+            <span className="font-medium">More options</span>
+            <span className="hidden text-muted-foreground sm:inline">
+              Daily briefing, follow-up texts, website chat and the other optional AI jobs. Nothing here is needed to start.
+            </span>
+            <span className="ml-auto shrink-0 text-xs font-medium underline underline-offset-2 group-open:hidden">
+              Show
+            </span>
+            <span className="ml-auto hidden shrink-0 text-xs font-medium underline underline-offset-2 group-open:inline">
+              Hide
+            </span>
+          </summary>
+          <div className="space-y-6 border-t p-4">
+            {dailyBriefing}
+            {valueCard}
+            {websiteChatStats}
+            {revenueTexts}
+            {aiFeatures}
+          </div>
+        </details>
+      ) : (
+        websiteChatStats
+      )}
 
       {hasAttention ? (
         <section className="space-y-3" aria-labelledby="needs-you">
@@ -407,18 +453,10 @@ export default async function PortalOverviewPage({
 
       {/* Pro follow-up texts: what they did (Pro), or what they would have
           done for this business, in its own numbers (lower plans). */}
-      {client ? (
-        <Suspense fallback={null}>
-          <RevenueTextsSection client={client} />
-        </Suspense>
-      ) : null}
+      {layout.collapseOptional ? null : revenueTexts}
 
       {/* The optional AI jobs, each with its own switch and what it did lately. */}
-      {client ? (
-        <Suspense fallback={<AiFeaturesSkeleton />}>
-          <AiFeaturesSection client={client} isAdmin={editAccess.isAdmin} />
-        </Suspense>
-      ) : null}
+      {layout.collapseOptional ? null : aiFeatures}
 
       {m.totalCalls === 0 ? (
         <Card>

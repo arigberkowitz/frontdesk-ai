@@ -17,6 +17,9 @@ import { formatCurrencyCents } from "@/lib/format";
 import { TrialStrip } from "@/components/portal/trial-strip";
 import { SuspendedPage } from "@/components/portal/suspended-page";
 import { isSuspended } from "@/lib/operator/suspension";
+import { forwardingNotice, shouldShowForwardingBanner } from "@/lib/forwarding-change";
+import { ForwardingChangeBanner } from "@/components/portal/forwarding-change-banner";
+import { numberReleaseDate } from "@/lib/billing-hold";
 
 /**
  * "Add to Home Screen" for owners: the portal installs as its own app
@@ -35,6 +38,11 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: "#f5f6fb",
 };
+
+/** "Dec 5" — the day an unpaid trial's number is released (billing-hold.ts). */
+function releaseDay(trialEndsAt: Date): string {
+  return numberReleaseDate(trialEndsAt).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
 
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
   const { clientId, preview } = await resolvePortalClient();
@@ -62,7 +70,9 @@ export default async function PortalLayout({ children }: { children: React.React
     strip = {
       headline: trial.expired
         ? client.retellPhoneNumber
-          ? "Your free trial has ended — your AI is only taking messages"
+          ? `Your free trial has ended — your AI is only taking messages${
+              trial.endsAt ? `. Pick a plan by ${releaseDay(trial.endsAt)} to keep your number` : ""
+            }`
           : "Your free trial has ended — pick a plan to turn your AI back on"
         : daysLeftLabel(trial.daysLeft),
       shortHeadline: trial.expired
@@ -121,6 +131,13 @@ export default async function PortalLayout({ children }: { children: React.React
       </header>
       <LiveCallStrip clientId={clientId} />
       {strip ? <TrialStrip {...strip} /> : null}
+      {client && shouldShowForwardingBanner(client.setupFlags) ? (
+        <ForwardingChangeBanner
+          clientId={clientId}
+          canDismiss={!preview}
+          {...forwardingNotice(client.setupFlags!.forwardingChange!, client.retellPhoneNumber)}
+        />
+      ) : null}
       <div className="flex flex-1">
         {/* Desktop: grouped left rail. Phones use the bottom tab bar below. */}
         <aside className="hidden w-64 shrink-0 border-r border-border/60 bg-white/50 backdrop-blur-sm md:block">

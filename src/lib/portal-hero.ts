@@ -75,3 +75,19 @@ export function heroStatus(input: {
     label: `Finish setup to go live · ${input.setupDone} of ${input.setupTotal} done`,
   };
 }
+
+/**
+ * First login, before a single call: an owner used to land on ten sections and
+ * about nineteen switches (briefings, AI jobs, Pro previews, website chat…) for
+ * a product that hasn't answered anything yet. The thing to do first is the
+ * setup checklist, so everything optional folds into one closed "More options"
+ * drawer until the first call lands. Opening it is one click (or `?show=more`,
+ * which links use to land inside it).
+ */
+export function firstLoginLayout(input: { totalCalls: number; show?: string | null }): {
+  collapseOptional: boolean;
+  openOptional: boolean;
+} {
+  const collapseOptional = input.totalCalls === 0;
+  return { collapseOptional, openOptional: collapseOptional && input.show === "more" };
+}

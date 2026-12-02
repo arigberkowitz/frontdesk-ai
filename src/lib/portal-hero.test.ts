@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countOnDay, dayKeyInZone, greetingForHour, heroStatus, hourInZone } from "./portal-hero";
+import { countOnDay, dayKeyInZone, firstLoginLayout, greetingForHour, heroStatus, hourInZone } from "./portal-hero";
 
 describe("portal hero helpers", () => {
   it("greets by business-local time of day", () => {
@@ -43,5 +43,20 @@ describe("portal hero helpers", () => {
     const s = heroStatus({ clientStatus: "draft", aiLive: false, setupDone: 3, setupTotal: 9 });
     expect(s.tone).toBe("setup");
     expect(s.label).toContain("3 of 9");
+  });
+});
+
+describe("firstLoginLayout", () => {
+  // An owner with zero calls used to land on ~10 sections and ~19 switches.
+  it("folds the optional sections away until the first call lands", () => {
+    expect(firstLoginLayout({ totalCalls: 0 })).toEqual({ collapseOptional: true, openOptional: false });
+  });
+  it("shows everything once there has been a call", () => {
+    expect(firstLoginLayout({ totalCalls: 1 })).toEqual({ collapseOptional: false, openOptional: false });
+  });
+  it("?show=more opens the drawer for a zero-call owner, and means nothing after the first call", () => {
+    expect(firstLoginLayout({ totalCalls: 0, show: "more" }).openOptional).toBe(true);
+    expect(firstLoginLayout({ totalCalls: 5, show: "more" }).openOptional).toBe(false);
+    expect(firstLoginLayout({ totalCalls: 0, show: "blocked" }).openOptional).toBe(false);
   });
 });

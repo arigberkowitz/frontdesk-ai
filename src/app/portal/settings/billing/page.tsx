@@ -6,6 +6,8 @@ import { getClientByIdUnsafe } from "@/lib/data/clients";
 import { getTrialState } from "@/lib/data/trial";
 import { subscriptionInterval } from "@/lib/subscription-interval";
 import { minutesUsage, periodStart } from "@/lib/minutes";
+import { numberReleaseDate } from "@/lib/billing-hold";
+import { trialLapseNotice } from "@/lib/forwarding-change";
 import { countedMinutesSince } from "@/lib/minute-cap-run";
 import { PLANS, type PlanKey } from "@/config/plans";
 import { env, integrations } from "@/lib/env";
@@ -86,7 +88,10 @@ export default async function PortalBillingPage() {
     description = "Your last payment didn't go through. Update your card under Manage billing and everything carries on.";
   } else if (trial.expired) {
     title = "Your free trial has ended";
-    description = "Pick a plan to keep your receptionist answering. Everything you set up is still here.";
+    description = trialLapseNotice({
+      hasNumber: Boolean(client.retellPhoneNumber),
+      releasedOn: trial.endsAt ? fmtDay(numberReleaseDate(trial.endsAt)) : null,
+    });
   } else {
     title = "No plan yet";
     description = "Pick a plan to keep your receptionist answering.";

@@ -384,6 +384,31 @@ export const clients = pgTable(
          */
         trialLapsedAt?: string;
         /**
+         * The number the trial-lapse job released (E.164). Survives paying
+         * (which clears trialLapsedAt) so that when the new number is bought
+         * we know this owner had a different one and must redo forwarding.
+         * Removed once the new number is announced (forwarding-change.ts).
+         */
+        releasedNumber?: string;
+        /**
+         * "Your call forwarding needs updating" — set when the number changes
+         * after a lapse, or the plan switches to/from Missed-Call Rescue (which
+         * answers calls differently). Drives the portal banner and the owner
+         * email (forwarding-change.ts). The banner clears itself once a
+         * forwarding test passes after `at`, or when the owner dismisses it.
+         */
+        forwardingChange?: {
+          at: string;
+          kind: "to_rescue" | "from_rescue" | "new_number";
+          /** The answering mode the codes in the notice are for. */
+          mode: string;
+          /** The AI number to forward to (E.164). */
+          number?: string;
+          /** The number it replaced, for kind "new_number". */
+          oldNumber?: string;
+          dismissedAt?: string;
+        };
+        /**
          * Stripe marked the subscription "unpaid" (every retry failed and the
          * account is set to keep it rather than cancel). We store "unpaid" as
          * past_due in the enum, so this is what tells the two apart: it puts

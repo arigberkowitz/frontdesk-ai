@@ -28,17 +28,27 @@ everything it knows, and nothing goes live until you approve it.
 | Starter | $399 | None |
 | Pro | $599 | None |
 
-Your plan: ____________. Billed monthly (a yearly option is 10 months' price).
+Your plan: ____________. Billed monthly (a yearly option is 10 months' price),
+per business location. There is no setup fee when you sign up and subscribe
+yourself; a one-time setup fee applies only where we set the service up for
+you, and it is shown before you pay.
 
-- **Free trial:** the first 14 days are free, and we don't ask for a card. If
-  you do nothing, the trial simply ends and you're never charged.
-- **When billing starts:** if you pick a plan during the trial, your card is
-  saved and first charged when the trial ends; after the trial, the first
-  month is charged when you subscribe.
+- **Free trial:** every new account starts with 14 free days, and we don't ask
+  for a card. The trial is never charged and doesn't become a paid plan unless
+  you choose one — if you do nothing, it simply ends.
+- **When billing starts:** your first period is charged at checkout when you
+  choose a plan, including if you choose one during your free trial, and paying
+  ends the trial. It then renews each month (or year) until you cancel.
 - **Cancel anytime** from your account or by emailing us. No termination fee
-  and no notice period. You keep the service until the end of the month
-  you've paid for. Fees aren't refunded for partial months, except where the
-  law requires it. You can export your leads and call history before you go.
+  and no notice period. You keep the service until the end of the period you've
+  paid for. You can export your leads and call history before you go.
+- **Closing your account** instead ends the service and cancels your plan
+  immediately, with no further charges and no refund for the rest of that
+  period.
+- **Refunds:** fees are non-refundable, including for partial periods, except
+  where the law requires otherwise.
+- **Price changes:** we'll give at least 30 days' notice, effective at your
+  next billing cycle.
 
 ## What we promise
 
@@ -83,8 +93,11 @@ the last 12 months. We're not liable for the value of a missed call or booking
 — telephone networks and third-party services fail in ways nobody can fully
 control, which is also why you keep a forwarding number.
 
-**Governing law:** California. Full Terms of Service:
-https://frontdeskai.company/terms.
+**Governing law and disputes:** California. Disputes go to individual binding
+arbitration (no class actions), after 30 days to resolve it informally. Full
+Terms of Service: https://frontdeskai.company/terms. These Terms apply to this
+agreement; if anything here ever conflicts with them on billing, cancellation
+or refunds, the Terms control.
 
 ## Signatures
 

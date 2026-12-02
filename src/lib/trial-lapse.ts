@@ -101,7 +101,9 @@ export async function runTrialLapse(now = new Date()): Promise<TrialLapseResult>
           status: "paused",
           // Marks this pause as the lapse's, so paying turns it back on
           // (plan-sync.ts) — an owner's own pause is never undone that way.
-          setupFlags: sql`jsonb_set(coalesce(${clients.setupFlags}, '{}'::jsonb), '{trialLapsedAt}', to_jsonb(${now.toISOString()}::text))`,
+          // releasedNumber outlives paying (which clears trialLapsedAt), so the
+          // new number can be announced as new — see forwarding-change.ts.
+          setupFlags: sql`jsonb_set(jsonb_set(coalesce(${clients.setupFlags}, '{}'::jsonb), '{trialLapsedAt}', to_jsonb(${now.toISOString()}::text)), '{releasedNumber}', to_jsonb(${phone}::text))`,
         })
         .where(eq(clients.id, c.id));
       released += 1;
@@ -117,14 +119,14 @@ export async function runTrialLapse(now = new Date()): Promise<TrialLapseResult>
           text:
             `Hi — your free trial for ${c.name} ended a few days ago, so we've switched your AI receptionist off and released its number, ${formatPhone(phone)}. ` +
             `Nothing else has changed: your services, hours, answers, calls and bookings are all still there.\n\n` +
-            `Pick a plan and it's back on within a minute with a new number: ${plans}\n\n` +
+            `Pick a plan and it's back on within a minute — but with a NEW number, so you'll need to point your call forwarding at it (we'll email you the codes and show them in your portal): ${plans}\n\n` +
             `If you forwarded your business line to ${formatPhone(phone)}, dial *73 from that phone (AT&T/T-Mobile: ##21#) to undo it, or your callers will hear a disconnected number.\n\n` +
             questionsLine(help),
           html: `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:480px">
   <h2 style="margin:0 0 12px;font-size:18px">Your free trial has ended</h2>
   <p style="margin:0 0 10px;font-size:15px">Your trial for <strong>${c.name.replace(/[<>&]/g, "")}</strong> ended a few days ago, so we've switched your AI receptionist off and released its number, <strong>${formatPhone(phone)}</strong>.</p>
   <p style="margin:0 0 10px;font-size:15px">Nothing else has changed — your services, hours, answers, calls and bookings are all still there.</p>
-  <p style="margin:0 0 10px;font-size:15px"><a href="${plans}">Pick a plan</a> and it's back on within a minute, with a new number.</p>
+  <p style="margin:0 0 10px;font-size:15px"><a href="${plans}">Pick a plan</a> and it's back on within a minute — but with a <strong>new number</strong>, so you'll need to point your call forwarding at it. We'll email you the codes and show them in your portal.</p>
   <p style="margin:0 0 10px;font-size:15px;color:#b45309">If you forwarded your business line to ${formatPhone(phone)}, dial <strong>*73</strong> from that phone (AT&amp;T/T-Mobile: <strong>##21#</strong>) to undo it — otherwise your callers will hear a disconnected number.</p>
   <p style="color:#999;font-size:12px;margin-top:18px">${questionsLineHtml(help)} · FrontDesk AI</p>
 </div>`,

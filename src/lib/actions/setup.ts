@@ -222,3 +222,29 @@ export async function dismissReviewNotesAction(
   revalidatePath("/portal", "layout");
   return { ok: true, message: "Dismissed." };
 }
+
+/**
+ * "I've updated it": put away the call-forwarding notice (forwarding-change.ts)
+ * without waiting for a forwarding test. The notice also clears on its own once
+ * "Test my forwarding" passes after the change.
+ */
+export async function dismissForwardingChangeAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const clientId = String(formData.get("clientId") ?? "");
+  const guard = await requireClientEditor(clientId);
+  if (!guard.ok) return { ok: false, error: guard.error };
+  await assertClientInOrg(guard.user.orgId, clientId);
+
+  await db
+    .update(clients)
+    .set({
+      setupFlags: sql`case when ${clients.setupFlags} ? 'forwardingChange'
+        then jsonb_set(${clients.setupFlags}, '{forwardingChange,dismissedAt}', to_jsonb(${new Date().toISOString()}::text))
+        else ${clients.setupFlags} end`,
+    })
+    .where(eq(clients.id, clientId));
+  revalidatePath("/portal", "layout");
+  return { ok: true, message: "Got it." };
+}

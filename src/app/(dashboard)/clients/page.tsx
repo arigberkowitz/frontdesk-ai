@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Building2, Plus } from "lucide-react";
 import { requireOperator } from "@/lib/auth-guard";
 import { listClients } from "@/lib/data/clients";
+import { getClientHealthMap } from "@/lib/data/client-health";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ export const metadata: Metadata = { title: "Clients" };
 export default async function ClientsPage() {
   const user = await requireOperator();
   const clients = await listClients(user.orgId);
+  const health = await getClientHealthMap(clients);
 
   return (
     <div className="space-y-6">
@@ -35,7 +37,7 @@ export default async function ClientsPage() {
           </Button>
         </EmptyState>
       ) : (
-        <ClientsTable clients={clients} />
+        <ClientsTable clients={clients} health={health} />
       )}
     </div>
   );

@@ -1,5 +1,5 @@
 import { runHealthCheck } from "@/lib/health-check";
-import { authorizeCron } from "@/lib/cron-auth";
+import { cronRoute } from "@/lib/cron-run";
 
 export const runtime = "nodejs";
 // Reading a day of calls and running transcript analysis can outlive the
@@ -12,10 +12,7 @@ export const maxDuration = 300;
  * ONLY when something needs attention (plus a Monday all-clear as proof of
  * life). Same auth as the other crons: `Authorization: Bearer $CRON_SECRET`.
  */
-export async function GET(req: Request): Promise<Response> {
-  const denied = authorizeCron(req, "health-check");
-  if (denied) return denied;
-
+export const GET = cronRoute("health-check", async () => {
   const result = await runHealthCheck();
   const ok = !result.emailError;
   return Response.json(
@@ -28,4 +25,4 @@ export async function GET(req: Request): Promise<Response> {
     },
     { status: ok ? 200 : 500 },
   );
-}
+});

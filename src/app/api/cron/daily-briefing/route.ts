@@ -1,5 +1,5 @@
 import { sendDailyBriefings } from "@/lib/briefing-send";
-import { authorizeCron } from "@/lib/cron-auth";
+import { cronRoute } from "@/lib/cron-run";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -11,9 +11,7 @@ export const maxDuration = 300;
  * for whom it's 7–10am right now, once per local day — so the slots can
  * overlap, fire late, or be re-run by hand without double-sending.
  */
-export async function GET(req: Request): Promise<Response> {
-  const denied = authorizeCron(req, "daily-briefing");
-  if (denied) return denied;
+export const GET = cronRoute("daily-briefing", async () => {
   const result = await sendDailyBriefings();
   return Response.json({ ok: result.failed === 0, ...result }, { status: result.failed === 0 ? 200 : 500 });
-}
+});

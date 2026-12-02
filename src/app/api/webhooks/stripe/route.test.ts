@@ -70,6 +70,10 @@ vi.mock("@/db", () => ({
     query: { clients: { findFirst: async () => storedClient } },
   },
 }));
+const announceForwardingChange = vi.fn(async (_id: string, _change: Record<string, unknown>) => {});
+vi.mock("@/lib/forwarding-change-run", () => ({
+  announceForwardingChange: (id: string, change: Record<string, unknown>) => announceForwardingChange(id, change),
+}));
 vi.mock("@/lib/agent-publish", () => ({ syncAgentPrompt: (o: string, c: string) => syncAgentPrompt(o, c) }));
 const { retrieveSubscription } = vi.hoisted(() => ({
   retrieveSubscription: vi.fn(async (id: string) => ({
@@ -520,5 +524,97 @@ describe("customer.subscription.updated / invoice.paid / invoice.payment_failed"
     expect(notifyPaymentFailed).toHaveBeenCalledTimes(1);
     expect(upserted).toHaveLength(0);
     expect(clientUpdates).toHaveLength(0);
+  });
+});
+
+/**
+ * Switching to or from Missed-Call Rescue changes how calls are answered; the
+ * owner's carrier forwarding has to change with it or their own phone stops
+ * ringing. The webhook tells them — once, on the switch itself.
+ */
+describe("plan switch across Missed-Call Rescue tells the owner to update call forwarding", () => {
+  const owner = (over: Record<string, unknown> = {}) => ({
+    id: "client-1",
+    orgId: "org-1",
+    status: "live",
+    setupFlags: {},
+    answeringMode: "all_calls",
+    staffModeEnabled: false,
+    languages: "en-es",
+    retellPhoneNumber: "+14155550123",
+    ...over,
+  });
+  beforeEach(() => {
+    ledger.clear();
+    afterTasks.length = 0;
+    clientUpdates.length = 0;
+    announceForwardingChange.mockClear();
+    previousPlan = null;
+    previousStatus = null;
+    lookupClientId = null;
+  });
+  const run = async () => {
+    for (const t of afterTasks) await t();
+  };
+
+  it("Starter → Rescue: announces a to_rescue change with the missed-only mode and the AI number", async () => {
+    storedClient = owner();
+    previousPlan = "starter";
+    previousStatus = "active";
+    await POST(stripeEvent("evt_sw1", "active", "backup"));
+    await run();
+    expect(announceForwardingChange).toHaveBeenCalledTimes(1);
+    expect(announceForwardingChange.mock.calls[0]![0]).toBe("client-1");
+    expect(announceForwardingChange.mock.calls[0]![1]).toMatchObject({
+      kind: "to_rescue",
+      mode: "missed_only",
+      number: "+14155550123",
+    });
+  });
+
+  it("Rescue → Pro: announces a from_rescue change", async () => {
+    storedClient = owner({ answeringMode: "missed_only" });
+    previousPlan = "backup";
+    previousStatus = "active";
+    await POST(stripeEvent("evt_sw2", "active", "pro"));
+    await run();
+    expect(announceForwardingChange.mock.calls[0]![1]).toMatchObject({ kind: "from_rescue", mode: "all_calls" });
+  });
+
+  it("a trial on 'answer every call' buying Rescue for the first time is a switch too", async () => {
+    storedClient = owner({ status: "trial" });
+    await POST(stripeEvent("evt_sw3", "active", "backup"));
+    await run();
+    expect(announceForwardingChange.mock.calls[0]![1]).toMatchObject({ kind: "to_rescue" });
+  });
+
+  it("Starter → Pro and a first Starter purchase change nothing about forwarding, so nothing is announced", async () => {
+    storedClient = owner();
+    previousPlan = "starter";
+    previousStatus = "active";
+    await POST(stripeEvent("evt_sw4", "active", "pro"));
+    previousPlan = null;
+    previousStatus = null;
+    await POST(stripeEvent("evt_sw5", "active", "starter"));
+    await run();
+    expect(announceForwardingChange).not.toHaveBeenCalled();
+  });
+
+  it("a business with no number yet has nothing to re-point, so no notice", async () => {
+    storedClient = owner({ retellPhoneNumber: null });
+    previousPlan = "starter";
+    previousStatus = "active";
+    await POST(stripeEvent("evt_sw6", "active", "backup"));
+    await run();
+    expect(announceForwardingChange).not.toHaveBeenCalled();
+  });
+
+  it("a replay of the same event (plan already stored) doesn't announce again", async () => {
+    storedClient = owner({ answeringMode: "missed_only" });
+    previousPlan = "backup";
+    previousStatus = "active";
+    await POST(stripeEvent("evt_sw7", "active", "backup"));
+    await run();
+    expect(announceForwardingChange).not.toHaveBeenCalled();
   });
 });

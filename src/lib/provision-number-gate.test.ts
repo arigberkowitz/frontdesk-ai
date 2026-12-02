@@ -373,3 +373,39 @@ describe("free trials get a number after their first test call", () => {
     expect(purchases).toEqual([c.id]);
   });
 });
+
+describe("a lapsed trial that pays gets a NEW number — and is told to redo forwarding", () => {
+  it("records the notice with both numbers and forgets the remembered old one", async () => {
+    const { org, user } = await seed();
+    const c = await newClient(org.id, {
+      status: "live",
+      trialEndsAt: null,
+      retellAgentId: "agent_old",
+      retellLlmId: "llm_old",
+      setupFlags: { releasedNumber: "+14155550100", forwardingDone: true },
+    });
+    await db.insert(schema.subscriptions).values({ clientId: c.id, status: "active", plan: "starter" });
+    await provisionNumberAfterPayment(c.id);
+
+    const after = await row(c.id);
+    expect(after?.retellPhoneNumber).toMatch(/^\+1415555/);
+    expect(after?.retellPhoneNumber).not.toBe("+14155550100");
+    expect(after?.setupFlags?.forwardingChange).toMatchObject({
+      kind: "new_number",
+      number: after?.retellPhoneNumber,
+      oldNumber: "+14155550100",
+    });
+    expect(after?.setupFlags?.releasedNumber).toBeUndefined();
+    void user;
+  });
+
+  it("a business getting its very first number is not told it changed", async () => {
+    const { org } = await seed();
+    const c = await newClient(org.id, { status: "live", trialEndsAt: null, retellAgentId: "agent_new", retellLlmId: "llm_new" });
+    await db.insert(schema.subscriptions).values({ clientId: c.id, status: "active", plan: "starter" });
+    await provisionNumberAfterPayment(c.id);
+    const after = await row(c.id);
+    expect(after?.retellPhoneNumber).toBeTruthy();
+    expect(after?.setupFlags?.forwardingChange).toBeUndefined();
+  });
+});

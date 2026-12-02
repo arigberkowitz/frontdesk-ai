@@ -13,6 +13,7 @@ import { env, integrations, webhookUrl } from "@/lib/env";
 import { ensureTollfreeNumber } from "@/lib/tollfree/service";
 import { liveTollfreeDeps } from "@/lib/tollfree/deps";
 import { logger } from "@/lib/logger";
+import { announceForwardingChange } from "@/lib/forwarding-change-run";
 import type { ActionState } from "@/lib/actions/types";
 import { claimFirstProvision, releaseFirstProvision } from "@/lib/provision-lock";
 import { getNumberGate } from "@/lib/data/number-gate";
@@ -142,6 +143,19 @@ export async function runProvision(
       retellPhoneNumber: result.phoneNumber,
       greeting,
     });
+    // A lapsed trial's number was released; this owner is on a different one now.
+    // Their carrier still forwards to the old number, so tell them — on screen
+    // and by email — rather than let their callers hit a dead line.
+    const released = client.setupFlags?.releasedNumber;
+    if (firstProvision && result.phoneNumber && released && released !== result.phoneNumber) {
+      await announceForwardingChange(clientId, {
+        at: new Date().toISOString(),
+        kind: "new_number",
+        mode: client.answeringMode,
+        number: result.phoneNumber,
+        oldNumber: released,
+      });
+    }
     if (firstProvision && result.phoneNumber && isUnpaidTrialUnlock(gate?.via ?? null)) {
       // Counts toward the platform-wide daily cap on trial numbers. In SQL so
       // a flag written meanwhile isn't lost.

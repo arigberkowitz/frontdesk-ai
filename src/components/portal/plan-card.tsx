@@ -9,6 +9,7 @@ import { SubmitButton } from "@/components/form/submit-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PLANS, PRO_EXTRAS, planList, type PlanKey } from "@/config/plans";
 import type { MinutesUsage } from "@/lib/minutes";
+import { planSwitchWarning } from "@/lib/forwarding-change";
 
 const fmt = (cents: number) => `$${Math.round(cents / 100)}`;
 
@@ -77,6 +78,15 @@ export function PlanCard({
             It adds {PRO_EXTRAS.slice(0, -1).join(", ")} and {PRO_EXTRAS.at(-1)}.
           </p>
         )}
+        {planSwitchWarning(plan, others.map((p) => p.key)) ? (
+          <p
+            role="note"
+            data-testid="rescue-switch-warning"
+            className="rounded-lg border border-amber-500/40 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+          >
+            {planSwitchWarning(plan, others.map((p) => p.key))}
+          </p>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           {others.map((p) => {
             const up = p.monthlyPriceCents > (current?.monthlyPriceCents ?? 0);
