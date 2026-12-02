@@ -1,4 +1,5 @@
 import "server-only";
+import { timedFetch } from "./timed-fetch";
 import { env, integrations } from "./env";
 import { wallClockToInstant } from "./hours-util";
 import { CalendarAuthRevokedError, tokenBodyIsRevoked } from "./calendar-auth";
@@ -7,6 +8,7 @@ import {
   type AvailabilityBlockLite,
   type BusinessHourLite,
 } from "./booking-window";
+import { clearSlots, spreadSlots, withBuffer, type BusySpan } from "./slot-picker";
 
 /**
  * Google Calendar integration (§EPIC D): OAuth connect + free/busy availability
@@ -81,7 +83,7 @@ function emailFromIdToken(idToken: string | undefined): string | null {
 export async function exchangeCodeForTokens(
   code: string,
 ): Promise<{ refreshToken: string | null; accessToken: string; email: string | null }> {
-  const res = await fetch("https://oauth2.googleapis.com/token", {
+  const res = await timedFetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -107,7 +109,7 @@ export async function exchangeCodeForTokens(
 
 /** Exchange a stored refresh token for a fresh access token. */
 export async function getAccessToken(refreshToken: string): Promise<string> {
-  const res = await fetch("https://oauth2.googleapis.com/token", {
+  const res = await timedFetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -134,7 +136,7 @@ export async function getAccessToken(refreshToken: string): Promise<string> {
  */
 export async function revokeGoogleToken(refreshToken: string): Promise<boolean> {
   try {
-    const res = await fetch("https://oauth2.googleapis.com/revoke", {
+    const res = await timedFetch("https://oauth2.googleapis.com/revoke", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ token: refreshToken }),
@@ -173,7 +175,7 @@ export async function freeBusyRaw(
   timeMax: string,
 ): Promise<FreeBusyByCalendar> {
   const ids = [...new Set(calendarIds.filter(Boolean))];
-  const res = await fetch("https://www.googleapis.com/calendar/v3/freeBusy", {
+  const res = await timedFetch("https://www.googleapis.com/calendar/v3/freeBusy", {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
     body: JSON.stringify({ timeMin, timeMax, items: ids.map((id) => ({ id })) }),
@@ -221,6 +223,57 @@ export async function freeBusyMany(
     busy.push(...r.busy);
   }
   return busy;
+}
+
+/**
+ * The individual events on one calendar between two instants (not Google's
+ * merged free/busy blocks), skipping cancelled and "free" ones. Staff mode needs
+ * this: freeBusy folds three overlapping appointments into one solid block, so
+ * it cannot tell "one of three people is busy" from "everyone is busy".
+ * Uses the calendar.events scope the connection already holds.
+ */
+export async function listEventSpans(
+  accessToken: string,
+  calendarId: string,
+  timeMin: string,
+  timeMax: string,
+): Promise<Array<BusySpan & { allDay: boolean }>> {
+  const out: Array<BusySpan & { allDay: boolean }> = [];
+  let pageToken: string | undefined;
+  for (let page = 0; page < 5; page++) {
+    const params = new URLSearchParams({
+      timeMin,
+      timeMax,
+      singleEvents: "true",
+      maxResults: "250",
+      fields: "nextPageToken,items(status,transparency,start,end)",
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+    const res = await timedFetch(
+      `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${params.toString()}`,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+    );
+    if (!res.ok) throw new Error(`Google events list failed: ${res.status}`);
+    const data = (await res.json()) as {
+      nextPageToken?: string;
+      items?: Array<{
+        status?: string;
+        transparency?: string;
+        start?: { dateTime?: string; date?: string };
+        end?: { dateTime?: string; date?: string };
+      }>;
+    };
+    for (const ev of data.items ?? []) {
+      if (ev.status === "cancelled" || ev.transparency === "transparent") continue;
+      const start = ev.start?.dateTime ?? ev.start?.date;
+      const end = ev.end?.dateTime ?? ev.end?.date;
+      if (!start || !end) continue;
+      out.push({ start: new Date(start).toISOString(), end: new Date(end).toISOString(), allDay: !ev.start?.dateTime });
+    }
+    pageToken = data.nextPageToken;
+    if (!pageToken) break;
+  }
+  return out;
 }
 
 export type GoogleEventInput = {
@@ -271,7 +324,7 @@ async function insertEventOnce(
   if (event.attendee) params.set("sendUpdates", "all");
   const qs = params.size ? `?${params.toString()}` : "";
   const base = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`;
-  const res = await fetch(`${base}${qs}`, {
+  const res = await timedFetch(`${base}${qs}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -302,7 +355,7 @@ async function insertEventOnce(
   // reporting that no link was made.
   if (event.withMeet && !url && data.conferenceData?.createRequest?.status?.statusCode === "pending") {
     await new Promise((r) => setTimeout(r, 800));
-    const again = await fetch(`${base}/${encodeURIComponent(data.id)}?conferenceDataVersion=1`, {
+    const again = await timedFetch(`${base}/${encodeURIComponent(data.id)}?conferenceDataVersion=1`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (again.ok) url = meetUrlOf((await again.json()) as GoogleEventResponse);
@@ -337,7 +390,7 @@ export async function patchEventTime(
   eventId: string,
   time: { start: string; end: string; timeZone: string },
 ): Promise<void> {
-  const res = await fetch(
+  const res = await timedFetch(
     // sendUpdates=all: a guest on the event (a customer given an invite for a
     // video appointment) is told about the new time. No guests, no emails.
     `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}?sendUpdates=all`,
@@ -358,7 +411,7 @@ export async function deleteEvent(
   calendarId: string,
   eventId: string,
 ): Promise<void> {
-  const res = await fetch(
+  const res = await timedFetch(
     `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
     { method: "DELETE", headers: { Authorization: `Bearer ${accessToken}` } },
   );
@@ -411,6 +464,16 @@ export function computeFreeSlots(opts: {
   timezone: string;
   nowMs: number;
   limit?: number;
+  /**
+   * More obstacles from outside the calendar — chiefly FrontDesk's own
+   * appointments, which the calendar doesn't always show (manual, imported,
+   * or an event that failed to sync).
+   */
+  extraBusy?: BusySpan[];
+  /** Minutes kept free before and after anything busy. Default 0. */
+  bufferMin?: number;
+  /** A slot must start at least this many minutes from now. Default 0. */
+  minLeadMin?: number;
 }): Array<{ startAt: string; endAt: string }> {
   return computeAvailability(opts).slots;
 }
@@ -432,12 +495,22 @@ export function computeAvailability(opts: {
   timezone: string;
   nowMs: number;
   limit?: number;
+  /**
+   * More obstacles from outside the calendar — chiefly FrontDesk's own
+   * appointments, which the calendar doesn't always show (manual, imported,
+   * or an event that failed to sync).
+   */
+  extraBusy?: BusySpan[];
+  /** Minutes kept free before and after anything busy. Default 0. */
+  bufferMin?: number;
+  /** A slot must start at least this many minutes from now. Default 0. */
+  minLeadMin?: number;
 }): AvailabilityResult {
   const { timezone: tz, durationMin, nowMs } = opts;
   const limit = opts.limit ?? 8;
   const blocks = opts.blocks ?? [];
   const byDay = new Map(opts.businessHours.map((h) => [h.dayOfWeek, h]));
-  const busy = opts.busy.map((b) => [Date.parse(b.start), Date.parse(b.end)] as const);
+  const busy = withBuffer([...opts.busy, ...(opts.extraBusy ?? [])], opts.bufferMin ?? 0);
   const rangeEndMs = Date.parse(opts.rangeEnd);
   const slotMs = durationMin * 60_000;
   const out: Array<{ startAt: string; endAt: string }> = [];
@@ -447,7 +520,9 @@ export function computeAvailability(opts: {
   let sawOpenDay = false;
 
   const startDate = new Date(opts.rangeStart);
-  for (let i = 0; i < 14 && out.length < limit; i++) {
+  // Collect every open time across the window first; WHICH of them to offer is
+  // decided at the end (spreadSlots), not by whichever come first.
+  for (let i = 0; i < 14; i++) {
     const day = new Date(startDate.getTime() + i * 86_400_000);
     const ymd: Record<string, string> = {};
     for (const part of new Intl.DateTimeFormat("en-US", {
@@ -477,13 +552,16 @@ export function computeAvailability(opts: {
       busy.some(([bs, be]) => s < be && e > bs) ||
       dayBlocks.some(([bs, be]) => s < be && e > bs);
 
-    for (let t = open; t + slotMs <= close && out.length < limit; t += slotMs) {
+    for (let t = open; t + slotMs <= close; t += slotMs) {
       if (t > nowMs && t < rangeEndMs && !blocked(t, t + slotMs)) {
         out.push({ startAt: new Date(t).toISOString(), endAt: new Date(t + slotMs).toISOString() });
       }
     }
   }
 
-  const reason: NoSlotsReason = out.length > 0 ? "none" : sawOpenDay ? "all_booked" : "no_hours";
-  return { slots: out, reason };
+  // Too-soon times are dropped here (busy was already widened by the buffer
+  // and is checked above), so "no open times" still reads as all_booked.
+  const offerable = clearSlots(out, { nowMs, minLeadMin: opts.minLeadMin ?? 0, busy: [] });
+  const reason: NoSlotsReason = offerable.length > 0 ? "none" : sawOpenDay ? "all_booked" : "no_hours";
+  return { slots: spreadSlots(offerable, tz, limit), reason };
 }

@@ -341,7 +341,7 @@ export function buildAgentTools(
           emergency: {
             type: "boolean",
             description:
-              "true ONLY for a genuine emergency (flooding, burst pipe, no heat, gas smell, no power, a safety problem). The owner is texted and emailed immediately.",
+              "true ONLY for a genuine emergency (flooding, burst pipe, no heat, no power, a safety problem). For a gas smell, fire, trouble breathing or anything life-threatening, the caller must be told to call 911 BEFORE you use this. The owner is texted and emailed immediately.",
           },
           ...(consentAsks.message
             ? {
@@ -448,7 +448,7 @@ export function buildAgentTools(
             type: "transfer_call" as const,
             name: AGENT_TOOL_NAMES.transferEmergency,
             description:
-              "Connect a caller with a genuine emergency (flooding, burst pipe, no heat, gas smell, no power, a safety problem) to the on-call person. Works at any hour, even when the business is closed. Never use it for routine requests.",
+              "Connect a caller with a genuine emergency (flooding, burst pipe, no heat, no power, a safety problem) to the on-call person. Works at any hour, even when the business is closed. Never use it for routine requests, and never before the caller has been told to call 911 when anyone is in danger (gas smell, fire, trouble breathing, injury).",
             transfer_destination: { type: "predefined" as const, number: emergencyTo },
             transfer_option: TRANSFER_OPTION,
             speak_during_execution: true,

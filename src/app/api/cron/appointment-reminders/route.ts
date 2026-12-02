@@ -1,5 +1,7 @@
 import { sendAppointmentReminders } from "@/lib/appointment-texts";
 import { authorizeCron } from "@/lib/cron-auth";
+import { sweepCancelledAppointmentEvents } from "@/lib/calendar-events";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 // Sweeping every client takes longer than the default 10s ceiling, and hitting
@@ -22,7 +24,16 @@ export async function GET(req: Request): Promise<Response> {
   if (denied) return denied;
 
   const result = await sendAppointmentReminders();
-  return Response.json({ ok: result.failed === 0, ...result }, {
+  // Housekeeping that rides on the same daily run: finish deleting calendar
+  // events for appointments that were cancelled while the calendar was
+  // unreachable, so those slots open up again. Never affects the reminders.
+  const calendarSweep = await sweepCancelledAppointmentEvents().catch((err) => {
+    logger.error("cron.appointment_reminders.calendar_sweep_failed", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  });
+  return Response.json({ ok: result.failed === 0, ...result, calendarSweep }, {
     status: result.failed === 0 ? 200 : 500,
   });
 }

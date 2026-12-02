@@ -74,6 +74,32 @@ export async function hasOverlappingAppointment(
   return false;
 }
 
+/**
+ * Active appointments touching [from, to), for availability. Cancelled and
+ * no-show appointments don't hold a time; soft-deleted ones never did.
+ */
+export async function listAppointmentsInRange(clientId: string, from: Date, to: Date) {
+  const fromIso = from.toISOString();
+  const toIso = to.toISOString();
+  return db
+    .select({
+      startAt: appointments.startAt,
+      endAt: appointments.endAt,
+      serviceId: appointments.serviceId,
+      providerId: appointments.providerId,
+    })
+    .from(appointments)
+    .where(
+      and(
+        eq(appointments.clientId, clientId),
+        isNull(appointments.deletedAt),
+        sql`${appointments.status} not in ('cancelled', 'no_show')`,
+        sql`${appointments.startAt} < ${toIso}::timestamptz`,
+        sql`coalesce(${appointments.endAt}, ${appointments.startAt} + interval '30 minutes') > ${fromIso}::timestamptz`,
+      ),
+    );
+}
+
 export async function createAppointment(
   clientId: string,
   input: Omit<NewAppointment, "clientId" | "id">,

@@ -1,7 +1,7 @@
 import { authorizeAgentTool } from "@/lib/agent-tools-auth";
 import { toE164 } from "@/lib/format";
 import { getCallByRetellId } from "@/lib/data/calls";
-import { createLead } from "@/lib/data/leads";
+import { upsertLeadForCall } from "@/lib/data/leads";
 import { notifyOwnerLead } from "@/lib/notify";
 import { leadAlertDeferredToRecap } from "@/lib/call-recap";
 import { emitWebhook } from "@/lib/webhooks-emit";
@@ -40,7 +40,10 @@ export async function POST(req: Request): Promise<Response> {
   const urgencyArg = String(args.urgency ?? "").trim();
 
   const callRow = retellCallId ? await getCallByRetellId(client.id, retellCallId) : null;
-  const lead = await createLead(client.id, {
+  // Saved on the live call, idempotently (see upsertLeadForCall): the message
+  // exists whether or not Retell's after-call summary ever arrives, and a
+  // repeated take_message refines it instead of filing a duplicate.
+  const { lead, created, escalated } = await upsertLeadForCall(client.id, {
     callId: callRow?.id ?? null,
     name: String(args.name ?? "").trim() || null,
     phone,
@@ -98,30 +101,34 @@ export async function POST(req: Request): Promise<Response> {
   // second email later. Web chat (no call to recap) still alerts right away.
   // Emergencies skip the wait: alerted immediately (text + email); the recap
   // still follows with the full call summary.
+  // A repeated take_message for a message we've already alerted about is not a
+  // second alert — unless it has just become an emergency.
   if (emergency) {
-    await notifyOwnerLead(client, lead, { emergency: true });
-  } else if (!leadAlertDeferredToRecap({ channel, call: callRow ?? null })) {
+    if (created || escalated) await notifyOwnerLead(client, lead, { emergency: true });
+  } else if (created && !leadAlertDeferredToRecap({ channel, call: callRow ?? null })) {
     await notifyOwnerLead(client, lead);
   }
 
   // The caller is still on the line, so this goes after the response. A CRM
   // that is slow, or down, must never become dead air on a phone call.
-  after(() =>
-    emitWebhook(client.id, "lead.created", {
-      leadId: lead.id,
-      name: lead.name,
-      phone: lead.phone,
-      reason: lead.reason,
-      message: lead.message,
-      service: lead.service,
-      urgency: lead.urgency,
-      budget: lead.budget,
-      serviceAddress: lead.serviceAddress,
-      emergency,
-      callId: lead.callId,
-      createdAt: lead.createdAt.toISOString(),
-    }),
-  );
+  if (created) {
+    after(() =>
+      emitWebhook(client.id, "lead.created", {
+        leadId: lead.id,
+        name: lead.name,
+        phone: lead.phone,
+        reason: lead.reason,
+        message: lead.message,
+        service: lead.service,
+        urgency: lead.urgency,
+        budget: lead.budget,
+        serviceAddress: lead.serviceAddress,
+        emergency,
+        callId: lead.callId,
+        createdAt: lead.createdAt.toISOString(),
+      }),
+    );
+  }
 
   return Response.json({
     success: true,
