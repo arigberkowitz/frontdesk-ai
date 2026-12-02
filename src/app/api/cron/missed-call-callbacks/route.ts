@@ -1,5 +1,5 @@
 import { sweepMissedCallCallbacks } from "@/lib/agents/missed-call-callback";
-import { authorizeCron } from "@/lib/cron-auth";
+import { cronRoute } from "@/lib/cron-run";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -10,9 +10,7 @@ export const maxDuration = 300;
  * webhook within a minute or two of the call; this only catches the overnight
  * ones, and drops anything older than MAX_CALL_AGE_HOURS.
  */
-export async function GET(req: Request): Promise<Response> {
-  const denied = authorizeCron(req, "missed-call-callbacks");
-  if (denied) return denied;
+export const GET = cronRoute("missed-call-callbacks", async () => {
   const summary = await sweepMissedCallCallbacks();
   return Response.json({ ok: true, ...summary });
-}
+});

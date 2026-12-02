@@ -1,5 +1,5 @@
 import { runQaReview } from "@/lib/agents/qa";
-import { authorizeCron } from "@/lib/cron-auth";
+import { cronRoute } from "@/lib/cron-run";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -8,10 +8,8 @@ export const maxDuration = 300;
  * Agent #3 cron — QA / supervisor batch grading. Scheduled shortly before the
  * nightly improvement loop so fresh flags feed it. Same auth as other crons.
  */
-export async function GET(req: Request): Promise<Response> {
+export const GET = cronRoute("qa-review", async (req) => {
   const url = new URL(req.url);
-  const denied = authorizeCron(req, "qa-review");
-  if (denied) return denied;
 
   const hours = Math.min(24 * 7, Math.max(1, Number(url.searchParams.get("hours")) || 24));
   const results = await runQaReview(hours);
@@ -23,4 +21,4 @@ export async function GET(req: Request): Promise<Response> {
     flagged: results.reduce((n, r) => n + r.flagged, 0),
     results,
   });
-}
+});

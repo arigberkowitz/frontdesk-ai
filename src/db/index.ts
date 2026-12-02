@@ -1,6 +1,7 @@
 import "server-only";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
+import { dbClientOptions } from "./client-options";
 import * as schema from "./schema";
 
 /**
@@ -26,16 +27,14 @@ function createClient(): ReturnType<typeof postgres> {
       "DATABASE_URL is not set. Add a Postgres connection string to .env.local (see .env.example).",
     );
   }
-  const isProd = process.env.NODE_ENV === "production";
-  return postgres(url, {
-    // On serverless (Vercel), each function instance keeps its own pool, so keep
-    // it tiny to avoid exhausting the database's connection limit; dev can pool more.
-    max: isProd ? 1 : 10,
-    // Neon's pooled endpoint runs PgBouncer in transaction mode, which doesn't
-    // support prepared statements — disable them so the pooled driver works.
-    prepare: false,
-    idle_timeout: 20,
-  });
+  // Pool size and timeouts live in client-options.ts (and are tested there).
+  return postgres(
+    url,
+    dbClientOptions(url, {
+      isProd: process.env.NODE_ENV === "production",
+      statementTimeoutMs: process.env.DB_STATEMENT_TIMEOUT_MS,
+    }),
+  );
 }
 
 // Cache the pool + db on globalThis in every environment: dev avoids opening a

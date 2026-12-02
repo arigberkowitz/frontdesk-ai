@@ -141,6 +141,8 @@ describe("runTrialLapse", () => {
     expect(after?.status).toBe("paused");
     expect(after?.retellPhoneNumber).toBeNull();
     expect(after?.setupFlags).toMatchObject({ trialHoldAt: "x", trialLapsedAt: NOW.toISOString() });
+    // Remembered past paying (which clears trialLapsedAt) so the NEW number can be announced as new.
+    expect(after?.setupFlags?.releasedNumber).toBe("+14155550100");
   });
 
   it("not inside the three days", async () => {

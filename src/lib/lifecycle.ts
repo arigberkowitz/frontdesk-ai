@@ -236,7 +236,7 @@ export async function runTrialReminders(now = new Date()): Promise<TrialReminder
               did,
               `<a href="${plansUrl}">Pick a plan</a> and nothing changes — ${esc(plansLine())}.`,
               c.phone
-                ? `If you don't, from tomorrow it only takes messages (no booking, no answering questions), and three days later ${formatPhone(c.phone)} is released. If your line is forwarded to it, dial <strong>*73</strong> (AT&amp;T/T-Mobile: <strong>##21#</strong>) from that phone first so callers don't reach a dead number.`
+                ? `If you don't, from tomorrow it only takes messages (no booking, no answering questions), and three days later ${formatPhone(c.phone)} is released — and if you pick a plan after that you'll get a different number and have to redo your call forwarding. If your line is forwarded to it, dial <strong>*73</strong> (AT&amp;T/T-Mobile: <strong>##21#</strong>) from that phone first so callers don't reach a dead number.`
                 : `If you don't, it switches off three days later. Everything you set up is kept.`,
             ];
       const text = paragraphs.map((p) => p.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&")).join("\n\n");

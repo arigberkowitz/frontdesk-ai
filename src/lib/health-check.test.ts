@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  issueFromMissingErrorReporting,
+  issueFromRetellSilence,
   issuesFromCalls,
   issuesFromFailedTexts,
   issuesFromTrials,
@@ -135,5 +137,57 @@ describe("renderHealthEmail", () => {
       { now: NOW, appUrl: "https://frontdeskai.company" },
     );
     expect(subject).toMatch(/heads-up/);
+  });
+});
+
+describe("issueFromRetellSilence", () => {
+  const base = { answeringBusinesses: 3, eventsLast7Days: 70, now: NOW }; // ≈10 events/day
+
+  it("is quiet when nobody should be getting calls", () => {
+    expect(
+      issueFromRetellSilence({ ...base, answeringBusinesses: 0, lastEventAt: new Date(NOW.getTime() - 3 * DAY) }),
+    ).toEqual([]);
+  });
+
+  it("is quiet when the platform has never had an event (nothing to compare against)", () => {
+    expect(issueFromRetellSilence({ ...base, lastEventAt: null })).toEqual([]);
+  });
+
+  it("is quiet for a normal few hours without a call", () => {
+    expect(issueFromRetellSilence({ ...base, lastEventAt: new Date(NOW.getTime() - 6 * 3_600_000) })).toEqual([]);
+  });
+
+  it("flags a day-plus of silence on a platform that normally hears from Retell all day", () => {
+    const issues = issueFromRetellSilence({ ...base, lastEventAt: new Date(NOW.getTime() - 36 * 3_600_000) });
+    expect(issues).toHaveLength(1);
+    expect(issues[0].severity).toBe("critical");
+    expect(issues[0].line).toMatch(/36 hours/);
+    expect(issues[0].line).toMatch(/Retell/);
+  });
+
+  it("does not flag a quiet weekend on a platform that rarely gets calls", () => {
+    // 7 events a week ≈ 1/day: 40 quiet hours would normally hold ~1.7 events.
+    expect(
+      issueFromRetellSilence({
+        answeringBusinesses: 1,
+        eventsLast7Days: 7,
+        lastEventAt: new Date(NOW.getTime() - 40 * 3_600_000),
+        now: NOW,
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("issueFromMissingErrorReporting", () => {
+  it("warns in production when SENTRY_DSN is unset", () => {
+    const issues = issueFromMissingErrorReporting(undefined, true);
+    expect(issues).toHaveLength(1);
+    expect(issues[0].severity).toBe("warning");
+    expect(issues[0].line).toMatch(/SENTRY_DSN/);
+  });
+  it("is silent when configured, blank-safe, and outside production", () => {
+    expect(issueFromMissingErrorReporting("https://k@o1.ingest.sentry.io/2", true)).toEqual([]);
+    expect(issueFromMissingErrorReporting("   ", true)).toHaveLength(1);
+    expect(issueFromMissingErrorReporting(undefined, false)).toEqual([]);
   });
 });

@@ -1,14 +1,11 @@
 import { runRecall } from "@/lib/agents/recall";
-import { authorizeCron } from "@/lib/cron-auth";
+import { cronRoute } from "@/lib/cron-run";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
 /** Daily recall sweep. The agent enforces each client's local daytime window. */
-export async function GET(req: Request): Promise<Response> {
-  const denied = authorizeCron(req, "recall");
-  if (denied) return denied;
-
+export const GET = cronRoute("recall", async () => {
   const results = await runRecall();
   return Response.json({
     ok: true,
@@ -16,4 +13,4 @@ export async function GET(req: Request): Promise<Response> {
     sent: results.reduce((n, r) => n + r.sent, 0),
     results,
   });
-}
+});

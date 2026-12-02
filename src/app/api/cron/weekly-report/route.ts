@@ -1,5 +1,5 @@
 import { sendDigests, sendWeeklyReports } from "@/lib/digest";
-import { authorizeCron } from "@/lib/cron-auth";
+import { cronRoute } from "@/lib/cron-run";
 
 export const runtime = "nodejs";
 // Sweeping every client takes longer than the default 10s ceiling, and hitting
@@ -13,12 +13,9 @@ export const maxDuration = 300;
  * needs no query string — if a platform strips it, the weekly run would
  * silently degrade to a daily digest.
  */
-export async function GET(req: Request): Promise<Response> {
-  const denied = authorizeCron(req, "weekly-report");
-  if (denied) return denied;
-
+export const GET = cronRoute("weekly-report", async () => {
   const digest = await sendDigests("weekly");
   const report = await sendWeeklyReports();
   const ok = digest.failed === 0 && report.failed === 0;
   return Response.json({ ok, digest, report }, { status: ok ? 200 : 500 });
-}
+});

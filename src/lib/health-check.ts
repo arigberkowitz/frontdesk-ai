@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gte, inArray, isNotNull, lte, ne } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNotNull, isNull, lte, max, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { calls, clients, reminders, webhookEvents } from "@/db/schema";
 import { analyzeCall, type CallProblem } from "@/lib/call-health";
@@ -117,6 +117,60 @@ export function issuesFromTrials(rows: TrialClientRow[], now: Date): HealthIssue
     }
   }
   return issues;
+}
+
+/** Hours of silence from Retell before it's worth a look, at the very least. */
+const RETELL_SILENCE_MIN_HOURS = 30;
+/** …and only when that much silence would normally have held this many events. */
+const RETELL_SILENCE_MIN_EXPECTED_EVENTS = 3;
+const WEEK_HOURS = 7 * 24;
+
+export interface RetellSilenceInput {
+  /** Businesses that currently hold a number and should be receiving calls. */
+  answeringBusinesses: number;
+  /** Retell webhook events received in the last 7 days. */
+  eventsLast7Days: number;
+  /** When the most recent Retell webhook event arrived (any age), or null. */
+  lastEventAt: Date | null;
+  now: Date;
+}
+
+/**
+ * Has Retell gone quiet? A broken signing secret, a wrong webhook URL or a
+ * Retell-side outage all look identical from here: calls are answered but no
+ * call data ever arrives, so no recaps, no texts, no dashboard — and nothing
+ * throws, because nothing is arriving to throw on. The only evidence is the
+ * silence, so compare it to the platform's own normal rhythm: flag only when
+ * the quiet stretch would usually have held several events (a slow Sunday for
+ * one small business is not an outage).
+ */
+export function issueFromRetellSilence(input: RetellSilenceInput): HealthIssue[] {
+  if (input.answeringBusinesses === 0 || !input.lastEventAt) return [];
+  const quietHours = (input.now.getTime() - input.lastEventAt.getTime()) / 3_600_000;
+  if (quietHours < RETELL_SILENCE_MIN_HOURS) return [];
+  const expected = (input.eventsLast7Days / WEEK_HOURS) * quietHours;
+  if (expected < RETELL_SILENCE_MIN_EXPECTED_EVENTS) return [];
+  const hours = Math.floor(quietHours);
+  return [
+    {
+      severity: "critical",
+      line: `No call data has arrived from Retell in ${hours} hours, when about ${Math.round(expected)} events would normally have come in. Calls may be answered but not recorded — check the Retell webhook URL and signing key, and Retell's status page.`,
+    },
+  ];
+}
+
+/** Without a Sentry DSN every caught error and cron monitor is a silent no-op. */
+export function issueFromMissingErrorReporting(
+  sentryDsn: string | undefined,
+  isProduction: boolean,
+): HealthIssue[] {
+  if (!isProduction || sentryDsn?.trim()) return [];
+  return [
+    {
+      severity: "warning",
+      line: "Error reporting is not connected (SENTRY_DSN is unset in Vercel), so crashes and failed scheduled jobs are only in the function log, which keeps one hour. Add the DSN and redeploy.",
+    },
+  ];
 }
 
 /** The call problems worth waking the operator for, and how to say them. */
@@ -239,9 +293,10 @@ export interface HealthCheckResult {
 
 export async function runHealthCheck(now = new Date()): Promise<HealthCheckResult> {
   const since = new Date(now.getTime() - WINDOW_HOURS * 60 * 60 * 1000);
+  const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
   const webhookCutoff = new Date(now.getTime() - WEBHOOK_GRACE_MIN * 60 * 1000);
 
-  const [failedTexts, stuckWebhooks, trialClients, recentCalls] = await Promise.all([
+  const [failedTexts, stuckWebhooks, trialClients, recentCalls, retellStats, answering] = await Promise.all([
     db
       .select({ clientName: clients.name, error: reminders.error })
       .from(reminders)
@@ -278,6 +333,23 @@ export async function runHealthCheck(now = new Date()): Promise<HealthCheckResul
       .where(
         and(gte(calls.createdAt, since), inArray(clients.status, ["trial", "live"])),
       ),
+    db
+      .select({
+        last: max(webhookEvents.createdAt),
+        recent: count(sql`case when ${webhookEvents.createdAt} >= ${weekAgo} then 1 end`),
+      })
+      .from(webhookEvents)
+      .where(eq(webhookEvents.source, "retell")),
+    db
+      .select({ n: count() })
+      .from(clients)
+      .where(
+        and(
+          isNull(clients.deletedAt),
+          inArray(clients.status, ["trial", "live"]),
+          isNotNull(clients.retellPhoneNumber),
+        ),
+      ),
   ]);
 
   // Minute caps: emails owners past cap + grace (once per billing period) and
@@ -296,6 +368,13 @@ export async function runHealthCheck(now = new Date()): Promise<HealthCheckResul
     ...issuesFromWebhooks(stuckWebhooks),
     ...issuesFromTrials(trialClients, now),
     ...issuesFromCalls(recentCalls),
+    ...issueFromRetellSilence({
+      answeringBusinesses: Number(answering[0]?.n ?? 0),
+      eventsLast7Days: Number(retellStats[0]?.recent ?? 0),
+      lastEventAt: retellStats[0]?.last ?? null,
+      now,
+    }),
+    ...issueFromMissingErrorReporting(process.env.SENTRY_DSN, process.env.NODE_ENV === "production"),
   ];
 
   // Sunday=0 … Monday=1 in UTC. The Monday all-clear is the proof-of-life:

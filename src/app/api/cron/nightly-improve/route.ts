@@ -1,5 +1,5 @@
 import { runNightlyImprovement } from "@/lib/agents/improve";
-import { authorizeCron } from "@/lib/cron-auth";
+import { cronRoute } from "@/lib/cron-run";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -9,10 +9,8 @@ export const maxDuration = 300;
  * with `Authorization: Bearer $CRON_SECRET`. `?hours=` widens
  * the lookback window (default 24) for backfills.
  */
-export async function GET(req: Request): Promise<Response> {
+export const GET = cronRoute("nightly-improve", async (req) => {
   const url = new URL(req.url);
-  const denied = authorizeCron(req, "nightly-improve");
-  if (denied) return denied;
 
   const hours = Math.min(24 * 7, Math.max(1, Number(url.searchParams.get("hours")) || 24));
   const results = await runNightlyImprovement(hours);
@@ -23,4 +21,4 @@ export async function GET(req: Request): Promise<Response> {
     suggested: results.reduce((n, r) => n + r.kept, 0),
     results,
   });
-}
+});

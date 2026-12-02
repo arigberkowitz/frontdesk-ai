@@ -110,9 +110,10 @@ you're happy with it. If it's not impressive, tell me why and I'll delete it.
    then call that number on speaker. Booking needs their calendar connected
    (Settings → Calendar); otherwise show it taking a message. Then show the
    call transcript + summary landing in the dashboard.
-3. **Show the compounding part** (3 min): the portal's "Your AI learned"
-   panel and prompt version history — it gets smarter from their real calls,
-   with their approval on every change.
+3. **Show the compounding part** (3 min, **Pro only** — skip it for Rescue
+   and Starter prospects, or offer it as a reason to upgrade): the portal's
+   "Your AI learned" panel and prompt version history — on Pro it reviews
+   their real calls every night, with their approval on every change.
 <!-- Prices in this close must match src/config/plans.ts (checked by src/config/plans.test.ts). -->
 4. **Price + close** (5 min): "One flat monthly price: Missed-Call Rescue
    $199, Starter $399, or Pro $599. Starter is less than one missed job.

@@ -11,9 +11,27 @@ import {
 import { StatusBadge } from "./status-badge";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime, formatPhone } from "@/lib/format";
+import { Chip } from "@/components/portal/visual";
+import type { ClientHealth, HealthCell } from "@/lib/client-health";
 import type { Client } from "@/db/schema";
 
-export function ClientsTable({ clients }: { clients: Client[] }) {
+function Cell({ cell }: { cell: HealthCell | undefined }) {
+  if (!cell) return <span className="text-muted-foreground">—</span>;
+  return (
+    <Chip tone={cell.tone} dot title={cell.title}>
+      {cell.text}
+    </Chip>
+  );
+}
+
+export function ClientsTable({
+  clients,
+  health = new Map(),
+}: {
+  clients: Client[];
+  /** Per-client health (last call, calendar, forwarding, minutes), by client id. */
+  health?: Map<string, ClientHealth>;
+}) {
   return (
     <div className="overflow-hidden rounded-xl border">
       <Table>
@@ -22,8 +40,12 @@ export function ClientsTable({ clients }: { clients: Client[] }) {
             <TableHead>Business</TableHead>
             <TableHead>Status</TableHead>
             <TableHead className="hidden sm:table-cell">Phone</TableHead>
-            <TableHead className="hidden md:table-cell">Industry</TableHead>
-            <TableHead className="hidden lg:table-cell">Added</TableHead>
+            <TableHead className="hidden md:table-cell">Last call</TableHead>
+            <TableHead className="hidden md:table-cell">Calendar</TableHead>
+            <TableHead className="hidden lg:table-cell">Forwarding</TableHead>
+            <TableHead className="hidden lg:table-cell">Minutes</TableHead>
+            <TableHead className="hidden xl:table-cell">Industry</TableHead>
+            <TableHead className="hidden xl:table-cell">Added</TableHead>
             <TableHead className="w-8" />
           </TableRow>
         </TableHeader>
@@ -44,10 +66,22 @@ export function ClientsTable({ clients }: { clients: Client[] }) {
               <TableCell className="hidden text-muted-foreground sm:table-cell">
                 {formatPhone(c.retellPhoneNumber)}
               </TableCell>
-              <TableCell className="hidden text-muted-foreground md:table-cell">
+              <TableCell className="hidden md:table-cell" data-testid="health-last-call">
+                <Cell cell={health.get(c.id)?.lastCall} />
+              </TableCell>
+              <TableCell className="hidden md:table-cell" data-testid="health-calendar">
+                <Cell cell={health.get(c.id)?.calendar} />
+              </TableCell>
+              <TableCell className="hidden lg:table-cell" data-testid="health-forwarding">
+                <Cell cell={health.get(c.id)?.forwarding} />
+              </TableCell>
+              <TableCell className="hidden lg:table-cell" data-testid="health-minutes">
+                <Cell cell={health.get(c.id)?.minutes} />
+              </TableCell>
+              <TableCell className="hidden text-muted-foreground xl:table-cell">
                 {c.industry ?? "—"}
               </TableCell>
-              <TableCell className="hidden text-muted-foreground lg:table-cell">
+              <TableCell className="hidden text-muted-foreground xl:table-cell">
                 {formatDateTime(c.createdAt)}
               </TableCell>
               <TableCell>

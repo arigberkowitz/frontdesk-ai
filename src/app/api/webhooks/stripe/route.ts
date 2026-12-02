@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { clients, subscriptions } from "@/db/schema";
 import { eq, or, sql } from "drizzle-orm";
 import { planSyncPatch, resolvePlanKey } from "@/lib/plan-sync";
+import { modeForKind, planForwardingChange } from "@/lib/forwarding-change";
+import { announceForwardingChange } from "@/lib/forwarding-change-run";
 import { getStripe, subscriptionPeriodEnd } from "@/lib/stripe";
 import {
   getWebhookEventStatus,
@@ -229,6 +231,21 @@ async function applyPlanToClient(
       )
       .where(eq(clients.id, clientId));
     logger.info("stripe.webhook.plan_applied", { clientId, plan, patch });
+  }
+  // Moving to or from Missed-Call Rescue changes how calls are answered, and
+  // the owner's carrier forwarding has to change with it — otherwise their own
+  // phone stops ringing (all calls still forwarded) or the AI never sees the
+  // calls it's paid to answer. Say so, once, by banner and email.
+  const forwardingKind =
+    client.retellPhoneNumber && (subStatus === "active" || subStatus === "trialing")
+      ? planForwardingChange(previousPlan, plan, client.answeringMode, patch.answeringMode)
+      : null;
+  if (forwardingKind) {
+    const mode = modeForKind(forwardingKind, patch.answeringMode ?? client.answeringMode);
+    const number = client.retellPhoneNumber!;
+    after(() =>
+      announceForwardingChange(clientId, { at: new Date().toISOString(), kind: forwardingKind, mode, number }),
+    );
   }
   // A status change can put the AI on (or take it off) the messages-only
   // billing hold, so it republishes too — the prompt is worked out from the

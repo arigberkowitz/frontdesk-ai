@@ -10,6 +10,11 @@ is at `/settings` (every row should read "Connected").
 1. Neon Console → frontdesk-db → Connect → **Reset password**.
 2. Copy the new connection string (pooled version this time is fine for the app).
 3. Vercel → Project → Settings → Environment Variables → update `DATABASE_URL` → redeploy.
+   (Pool: 5 connections per instance, 15 s connect timeout. On Neon's pooled
+   `-pooler` URL a per-query timeout can't be sent by the app — set it once on
+   the role instead, in Neon's SQL editor:
+   `ALTER ROLE <app_role> SET statement_timeout = '25s';`. Direct/local URLs get
+   it from the app automatically; `DB_STATEMENT_TIMEOUT_MS=0` turns that off.)
 4. Update `.env.local` if you develop locally against Neon.
 
 ### Sentry (free tier)
@@ -17,8 +22,14 @@ is at `/settings` (every row should read "Connected").
 2. Copy the DSN. In Vercel env vars set BOTH:
    - `SENTRY_DSN` = the DSN
    - `NEXT_PUBLIC_SENTRY_DSN` = the same DSN
-3. Redeploy. `/settings` row flips to Connected. Errors from webhooks and
-   agent crons now alert you.
+3. Redeploy. `/settings` row flips to Connected. Caught errors from webhooks,
+   agent crons and every `logger.error` now reach Sentry.
+4. **Cron monitors (silence detection):** each scheduled job checks in with a
+   Sentry Cron Monitor (`cron-<job>`, created automatically on the first run).
+   In Sentry → Alerts, make sure monitor failures/missed check-ins notify you.
+   A job that stops running, or that fails every night, then alerts you. The
+   morning health check also emails you if Retell stops sending call data, and
+   warns if `SENTRY_DSN` is missing.
 
 ### Legal
 1. Replace the bracketed placeholders in
@@ -70,8 +81,15 @@ Settings → Team lets an owner invite staff/owners by email. Clerk sends the em
 4. Until then, SMS features log as "demo" sends — email alerts already work.
 
 ### Stripe (billing) — do this LAST
-Not needed for customer #1: run a free pilot or invoice manually
-(`trial` status exists for exactly this). When someone wants to pay:
+Not needed for customer #1: run a free pilot as a **comped** business, or
+invoice manually. **Don't run a pilot on the 14-day trial** — a trial that
+ends unpaid drops the AI to messages-only on day 14 and releases the phone
+number on day 17, which would cut off your first customer mid-pilot.
+Comped = free indefinitely: no trial clock, no billing hold, number kept. To
+comp a business: Dashboard → **Free trials** card → **Comp** (or have them redeem
+`COMP_ACCESS_CODE`). When the pilot should become paid, they pick a plan in
+Settings → Plan & billing (or you invoice manually); until then they're never
+chased for payment. When someone wants to pay:
 1. Live keys → `STRIPE_SECRET_KEY`; webhook endpoint
    `https://<domain>/api/webhooks/stripe` → `STRIPE_WEBHOOK_SECRET`.
 2. Confirm plan prices in `src/config/plans.ts` match your Stripe products.
@@ -87,6 +105,8 @@ Not needed for customer #1: run a free pilot or invoice manually
 | `/api/cron/daily-briefing` | daily 10:00–17:00 (8 entries) | Morning briefing email, 7–10am in each opted-in business's zone |
 | `/api/cron/outbound-recovery` | 17:00 | Texts cold leads/no-shows (opt-in clients only) |
 | `/api/cron/missed-call-callbacks` | 16:45 | Sends missed-call text-backs held overnight (opt-in clients only) |
+| `/api/cron/review-requests` | hourly 13:00–03:00 | Review-request texts (each business's own 9–7 window applies) |
+| `/api/cron/retention` | 12:45 | Retention purge, then trial release / hold / reminders — each step runs on its own, so one failing never skips the others |
 
 All require `CRON_SECRET` (already set). Manual trigger for testing:
 `curl -H "Authorization: Bearer $CRON_SECRET" https://<domain>/api/cron/qa-review`

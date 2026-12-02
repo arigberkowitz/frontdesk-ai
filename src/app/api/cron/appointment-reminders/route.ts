@@ -1,5 +1,5 @@
 import { sendAppointmentReminders } from "@/lib/appointment-texts";
-import { authorizeCron } from "@/lib/cron-auth";
+import { cronRoute } from "@/lib/cron-run";
 import { sweepCancelledAppointmentEvents } from "@/lib/calendar-events";
 import { logger } from "@/lib/logger";
 
@@ -19,10 +19,7 @@ export const maxDuration = 300;
  * because a reminder that arrives at 4am is worse than no reminder. Sending
  * the same appointment twice is prevented by textsAlreadySent.
  */
-export async function GET(req: Request): Promise<Response> {
-  const denied = authorizeCron(req, "appointment-reminders");
-  if (denied) return denied;
-
+export const GET = cronRoute("appointment-reminders", async () => {
   const result = await sendAppointmentReminders();
   // Housekeeping that rides on the same daily run: finish deleting calendar
   // events for appointments that were cancelled while the calendar was
@@ -36,4 +33,4 @@ export async function GET(req: Request): Promise<Response> {
   return Response.json({ ok: result.failed === 0, ...result, calendarSweep }, {
     status: result.failed === 0 ? 200 : 500,
   });
-}
+});
