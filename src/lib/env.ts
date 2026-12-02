@@ -118,6 +118,12 @@ export const env = {
   // exactly "on": with it off nothing is bought, submitted, or shown, so merging
   // the code changes nothing live. See drizzle/manual/0020_tollfree_texting.sql.
   TOLLFREE_SMS_ENABLED: process.env.TOLLFREE_SMS_ENABLED === "on",
+  // Whisper before a transfer: the person who answers hears a one-sentence
+  // briefing ("Sam, leak under the sink, wants someone today") before the
+  // caller is bridged in (retell.ts transferOption). On unless exactly "off":
+  // set TRANSFER_WHISPER=off, then "Update all agents now", to go back to a
+  // plain warm transfer if a carrier or phone drops the bridge after the whisper.
+  TRANSFER_WHISPER: process.env.TRANSFER_WHISPER !== "off",
   // Owner texting switch + quiet hours (Settings → Phone & AI). Off unless
   // exactly "on", so merging changes no live sending.
   OWNER_TEXTING_CONTROLS: process.env.OWNER_TEXTING_CONTROLS === "on",

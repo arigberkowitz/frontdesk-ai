@@ -7,7 +7,7 @@ import { clients } from "@/db/schema";
 import { getClient, updateClient } from "@/lib/data/clients";
 import { createAgentVersion } from "@/lib/data/agent-versions";
 import { DEFAULT_AGENT_NAME, openHoursSummary, openingLine } from "@/lib/prompt";
-import { agentPlanOptions, buildPromptForClient, emergencyTransferFor } from "@/lib/agent-publish";
+import { agentPlanOptions, agentToolExtrasFor, buildPromptForClient, emergencyTransferFor } from "@/lib/agent-publish";
 import { provisionAgentForClient } from "@/lib/retell";
 import { env, integrations, webhookUrl } from "@/lib/env";
 import { ensureTollfreeNumber } from "@/lib/tollfree/service";
@@ -111,6 +111,7 @@ export async function runProvision(
       emergencyNumber: emergencyTransferFor(client),
       quoteTextConsent: planOpts.quoteConsentAsk,
       consentAsks: parseTextConsentAsks(client.setupFlags),
+      toolExtras: agentToolExtrasFor(client),
       languages: client.languages,
       timezone: client.timezone,
       voiceId: client.voiceId,

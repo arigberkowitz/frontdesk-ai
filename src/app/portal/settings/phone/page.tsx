@@ -4,7 +4,7 @@ import { getPortalEditAccess, resolvePortalClient } from "@/lib/auth-guard";
 import { getClientByIdUnsafe } from "@/lib/data/clients";
 import { AiNumberCard } from "@/components/portal/ai-number-card";
 import { HandoffCard } from "@/components/portal/handoff-card";
-import { EmergencyCard } from "@/components/portal/trades-cards";
+import { CallerLinksCard, EmergencyCard } from "@/components/portal/trades-cards";
 import { HumanTouchForm } from "@/components/portal/portal-settings";
 import { LanguagesCard } from "@/components/portal/languages-card";
 import { ReceptionistPower } from "@/components/portal/receptionist-power";
@@ -77,7 +77,16 @@ export default async function PortalSettingsPhonePage() {
         clientId={clientId}
         transfer247={client.setupFlags?.emergency?.transfer247 === true}
         onCallNumber={client.setupFlags?.emergency?.onCallNumber}
+        backupNumber={client.setupFlags?.emergency?.backupNumber}
         escalationNumber={client.escalationNumber}
+        canEdit={editAccess.canEdit}
+      />
+      <CallerLinksCard
+        clientId={clientId}
+        bookingUrl={client.setupFlags?.callerLinks?.bookingUrl}
+        photoUrl={client.setupFlags?.callerLinks?.photoUrl}
+        intakeUrl={client.setupFlags?.callerLinks?.intakeUrl}
+        websiteUrl={client.websiteUrl}
         canEdit={editAccess.canEdit}
       />
       <HumanTouchForm client={toSafeClient(client)} />

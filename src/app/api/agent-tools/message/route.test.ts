@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/lib/webhooks-emit", () => ({ emitWebhook: vi.fn() }));
-const consent = vi.hoisted(() => ({ record: vi.fn(async (..._a: unknown[]) => undefined), pro: true, flags: {} as Record<string, unknown> }));
+const consent = vi.hoisted(() => ({ record: vi.fn(async (..._a: unknown[]) => undefined), pro: true, flags: {} as Record<string, unknown>, industry: undefined as string | undefined }));
 vi.mock("@/lib/data/sms-consents", () => ({ recordSmsConsent: (...a: unknown[]) => consent.record(...a) }));
 vi.mock("@/lib/plan-access", () => ({ planAccessFor: async () => ({ has: () => consent.pro }) }));
 const auth = {
@@ -15,7 +15,7 @@ const auth = {
 vi.mock("@/lib/agent-tools-auth", () => ({
   authorizeAgentTool: async () => ({
     ok: true,
-    client: { id: "client-1", setupFlags: consent.flags },
+    client: { id: "client-1", setupFlags: consent.flags, industry: consent.industry },
     channel: auth.channel,
     args: { name: "Pat", phone: "4155550100", reason: "Crown", ...auth.extra },
     retellCallId: auth.retellCallId,
@@ -48,6 +48,7 @@ beforeEach(() => {
   consent.record.mockClear();
   consent.pro = true;
   consent.flags = {};
+  consent.industry = undefined;
   upsert.created = true;
   upsert.escalated = false;
 });
@@ -145,5 +146,23 @@ describe("message tool alert", () => {
     upsert.escalated = false;
     await post();
     expect(notifyOwnerLead).not.toHaveBeenCalled();
+  });
+});
+
+describe("law office conflict check", () => {
+  it("keeps the other party the caller named with the message", async () => {
+    consent.industry = "Family law";
+    auth.extra = { message: "Wants a consultation", conflict_check: "  Acme   Corp " };
+    await post();
+    expect(createLead.mock.calls[0][1]).toMatchObject({
+      message: "Wants a consultation\nConflict check (other party): Acme Corp",
+    });
+  });
+
+  it("is ignored for any other kind of business", async () => {
+    consent.industry = "Plumbing";
+    auth.extra = { message: "Leak", conflict_check: "Acme Corp" };
+    await post();
+    expect(createLead.mock.calls[0][1]).toMatchObject({ message: "Leak" });
   });
 });

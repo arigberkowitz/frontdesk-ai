@@ -32,6 +32,11 @@ vi.mock("@/lib/data/inbound-screen", () => ({
   recordTurnedAway: (...a: unknown[]) => recordTurnedAway(...a),
 }));
 
+const returningVars = vi.fn();
+vi.mock("@/lib/data/callers", () => ({
+  getReturningCallerVariables: (...a: unknown[]) => returningVars(...a),
+}));
+
 const { POST, INBOUND_SCREEN_TIMEOUT_MS } = await import("./route");
 
 const inbound = () =>
@@ -48,6 +53,8 @@ beforeEach(() => {
   screenInboundCall.mockReset();
   recordWebhookEvent.mockClear();
   recordTurnedAway.mockReset();
+  returningVars.mockReset();
+  returningVars.mockResolvedValue(null);
   after.mockClear();
 });
 
@@ -136,5 +143,65 @@ describe("call_inbound", () => {
     signatureOk = false;
     expect((await POST(inbound())).status).toBe(401);
     expect(screenInboundCall).not.toHaveBeenCalled();
+  });
+});
+
+describe("call_inbound: returning-caller recognition", () => {
+  const known = {
+    returning_caller: "yes",
+    caller_context: "Name on file: Sam. Next appointment: Tuesday at 2:00 PM (Drain cleaning).",
+  };
+
+  it("hands Retell the returning-caller variables for a call it is answering", async () => {
+    screenInboundCall.mockResolvedValue({ clientId: "c1", screen: { reject: false, reason: null } });
+    returningVars.mockResolvedValue(known);
+    expect(await (await POST(inbound())).json()).toEqual({ call_inbound: { dynamic_variables: known } });
+    // Looked up for THIS business and THIS caller ID only.
+    expect(returningVars).toHaveBeenCalledWith("c1", "+14155550134");
+  });
+
+  it("every dynamic variable is a string (Retell validates the whole answer)", async () => {
+    screenInboundCall.mockResolvedValue({ clientId: "c1", screen: { reject: false, reason: null } });
+    returningVars.mockResolvedValue(known);
+    const body = (await (await POST(inbound())).json()) as { call_inbound: { dynamic_variables: Record<string, unknown> } };
+    for (const v of Object.values(body.call_inbound.dynamic_variables)) expect(typeof v).toBe("string");
+  });
+
+  it("a rejected call is answered with ONLY { reject: true } and never looks anyone up", async () => {
+    screenInboundCall.mockResolvedValue({ clientId: "c1", screen: { reject: true, reason: "blocked" } });
+    returningVars.mockResolvedValue(known);
+    expect(await (await POST(inbound())).json()).toEqual({ call_inbound: { reject: true } });
+    expect(returningVars).not.toHaveBeenCalled();
+  });
+
+  it("a new caller, or an unknown business, gets the plain empty answer", async () => {
+    screenInboundCall.mockResolvedValue({ clientId: "c1", screen: { reject: false, reason: null } });
+    returningVars.mockResolvedValue(null);
+    expect(await (await POST(inbound())).json()).toEqual({ call_inbound: {} });
+    screenInboundCall.mockResolvedValue({ clientId: null, screen: { reject: false, reason: null } });
+    returningVars.mockResolvedValue(known);
+    expect(await (await POST(inbound())).json()).toEqual({ call_inbound: {} });
+    expect(returningVars).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails open: a lookup error means no recognition, never a dropped call", async () => {
+    screenInboundCall.mockResolvedValue({ clientId: "c1", screen: { reject: false, reason: null } });
+    returningVars.mockRejectedValue(new Error("db down"));
+    const res = await POST(inbound());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ call_inbound: {} });
+  });
+
+  it("fails open: a slow lookup lets the call through inside Retell's 10s", async () => {
+    vi.useFakeTimers();
+    try {
+      screenInboundCall.mockResolvedValue({ clientId: "c1", screen: { reject: false, reason: null } });
+      returningVars.mockReturnValue(new Promise(() => {}));
+      const pending = POST(inbound());
+      await vi.advanceTimersByTimeAsync(INBOUND_SCREEN_TIMEOUT_MS);
+      expect(await (await pending).json()).toEqual({ call_inbound: {} });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

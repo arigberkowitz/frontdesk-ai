@@ -340,7 +340,21 @@ export const clients = pgTable(
          * at any hour, whatever handoffMode says. Off: the AI takes an urgent
          * message and the owner is texted + emailed immediately.
          */
-        emergency?: { transfer247?: boolean; onCallNumber?: string | null };
+        emergency?: {
+          transfer247?: boolean;
+          onCallNumber?: string | null;
+          /**
+           * Second on-call person (E.164), tried once if `onCallNumber` doesn't
+           * connect (transfer_emergency_backup). Optional; additive, no migration.
+           */
+          backupNumber?: string | null;
+        };
+        /**
+         * Links the AI may text a caller mid-call after they say yes
+         * (caller-links.ts, send_caller_link). https only, validated on save and
+         * again on read. The website link is clients.website_url. Additive.
+         */
+        callerLinks?: { bookingUrl?: string; photoUrl?: string; intakeUrl?: string };
         /**
          * Short-lived lock (ISO) while a first provision (the one that buys the
          * phone number) is running, so a double-click or two tabs can't buy two.

@@ -99,16 +99,16 @@ describe("the transfer tool we publish to Retell", () => {
       (tool) => tool.name === "transfer_to_human",
     )!;
 
-  // Human detection is what keeps the caller out of voicemail; a spoken
-  // handoff is omitted because that's what used to drop the bridge.
-  it("uses a warm transfer with human detection and no spoken handoff", () => {
+  // Human detection is what keeps the caller out of voicemail. The PUBLIC
+  // (spoken to both sides) handoff stays off because that's what used to drop
+  // the bridge; the private whisper is covered in transfer-whisper.test.ts.
+  it("uses a warm transfer with human detection and no public spoken handoff", () => {
     const tool = transferTool("always") as Record<string, unknown>;
     expect(tool.type).toBe("transfer_call");
     expect(tool.transfer_option).toMatchObject({
       type: "warm_transfer",
       opt_out_human_detection: false,
       on_hold_music: "ringtone",
-      private_handoff_option: null,
       public_handoff_option: null,
     });
   });
