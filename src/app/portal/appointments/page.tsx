@@ -88,6 +88,7 @@ export default async function PortalAppointmentsPage({
         account={client?.calendarAccount ?? null}
         microsoftReady={integrations.microsoft()}
         googleReady={integrations.google()}
+        needsReconnect={Boolean(client?.setupFlags?.calendarNeedsReconnectAt)}
       />
       {items.length === 0 ? (
         <EmptyState

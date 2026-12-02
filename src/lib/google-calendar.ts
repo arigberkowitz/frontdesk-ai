@@ -1,6 +1,7 @@
 import "server-only";
 import { env, integrations } from "./env";
 import { wallClockToInstant } from "./hours-util";
+import { CalendarAuthRevokedError, tokenBodyIsRevoked } from "./calendar-auth";
 import {
   blockWindowsForDay,
   type AvailabilityBlockLite,
@@ -116,7 +117,11 @@ export async function getAccessToken(refreshToken: string): Promise<string> {
       grant_type: "refresh_token",
     }),
   });
-  if (!res.ok) throw new Error(`Google token refresh failed: ${res.status}`);
+  if (!res.ok) {
+    const body = await res.text();
+    if (tokenBodyIsRevoked(body)) throw new CalendarAuthRevokedError("google", res.status, "invalid_grant");
+    throw new Error(`Google token refresh failed: ${res.status}`);
+  }
   const data = (await res.json()) as { access_token: string };
   return data.access_token;
 }

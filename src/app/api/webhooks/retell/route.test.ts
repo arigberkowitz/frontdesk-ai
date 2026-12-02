@@ -139,19 +139,22 @@ describe("recording notice off → no recording kept (CA two-party consent)", ()
   afterEach(() => {
     (CLIENT as Record<string, unknown>).recordingDisclosureEnabled = saved;
   });
-  const valuesOf = () => upsertCall.mock.calls.at(-1)![0] as { recordingUrl: string | null; rawPayload: { call: { recording_url: string | null } } };
+  const valuesOf = () => upsertCall.mock.calls.at(-1)![0] as { recordingUrl: string | null; rawPayload: { call: { recording_url?: string | null } } };
 
   it("keeps the recording link when the notice is on", async () => {
     (CLIENT as Record<string, unknown>).recordingDisclosureEnabled = true;
     await run("call_analyzed", { transcript: "User: hi", recording_url: "https://r.test/a.wav" });
     expect(valuesOf().recordingUrl).toBe("https://r.test/a.wav");
+    // Slim raw payloads never store recording URLs; the structured column is the pointer.
+    expect(valuesOf().rawPayload.call).not.toHaveProperty("recording_url");
   });
 
   it("drops the recording link (and the copy in the stored payload) when the notice is off", async () => {
     (CLIENT as Record<string, unknown>).recordingDisclosureEnabled = false;
     await run("call_analyzed", { transcript: "User: hi", recording_url: "https://r.test/a.wav" });
     expect(valuesOf().recordingUrl).toBeNull();
-    expect(valuesOf().rawPayload.call.recording_url).toBeNull();
+    // Combined with payload slimming: recording URLs are omitted from raw_payload entirely.
+    expect(valuesOf().rawPayload.call).not.toHaveProperty("recording_url");
   });
 });
 

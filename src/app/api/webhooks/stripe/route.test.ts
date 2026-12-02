@@ -12,6 +12,7 @@ let failUpsert = false;
 let storedClient: Record<string, unknown> | null = null;
 let previousPlan: string | null = null;
 let previousStatus: string | null = null;
+let previousSubId: string | null = "sub_1";
 /** What our subscriptions table says for a subscription/customer lookup. */
 let lookupClientId: string | null = null;
 const notifyPaymentFailed = vi.fn(async (_inv: unknown) => true);
@@ -55,7 +56,12 @@ vi.mock("@/db", () => ({
         where: () => ({
           limit: async () =>
             previousPlan || previousStatus || lookupClientId
-              ? [{ plan: previousPlan, status: previousStatus, clientId: lookupClientId }]
+              ? [{
+                  plan: previousPlan,
+                  status: previousStatus,
+                  clientId: lookupClientId,
+                  stripeSubscriptionId: previousSubId,
+                }]
               : [],
         }),
       }),
@@ -181,6 +187,7 @@ describe("stripe webhook retries", () => {
     storedClient = null;
     previousPlan = null;
     previousStatus = null;
+    previousSubId = "sub_1";
     lookupClientId = null;
     notifyPaymentFailed.mockClear();
     notifyBillingHold.mockClear();
@@ -425,6 +432,7 @@ describe("customer.subscription.updated / invoice.paid / invoice.payment_failed"
     storedClient = null;
     previousPlan = null;
     previousStatus = null;
+    previousSubId = "sub_1";
     lookupClientId = null;
   });
 
@@ -495,6 +503,18 @@ describe("customer.subscription.updated / invoice.paid / invoice.payment_failed"
     await POST(stripeEvent("evt_comped_cancel", "canceled"));
     for (const t of afterTasks) await t();
     expect(notifyBillingHold).not.toHaveBeenCalled();
+  });
+
+  it("canceling a duplicate subscription does not put a still-paying customer on hold", async () => {
+    previousPlan = "starter";
+    previousStatus = "active";
+    previousSubId = "sub_live";
+    storedClient = live();
+    await POST(stripeEvent("evt_old_sub_canceled", "canceled", "starter", undefined, { type: "customer.subscription.deleted" }));
+    for (const t of afterTasks) await t();
+    expect(upsertedValues).toHaveLength(0);
+    expect(notifyBillingHold).not.toHaveBeenCalled();
+    expect(syncAgentPrompt).not.toHaveBeenCalled();
   });
 
   it("invoice.paid records the first payment and asks for the number", async () => {

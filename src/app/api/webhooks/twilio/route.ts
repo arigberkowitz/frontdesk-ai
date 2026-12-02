@@ -47,11 +47,41 @@ const STOP_WORDS = new Set(["stop", "stopall", "unsubscribe", "cancel", "end", "
 const START_WORDS = new Set(["start", "yes", "unstop"]);
 const HELP_WORDS = new Set(["help", "info"]);
 
+/** Escape text so a HELP/START body with "&" or "<" is valid TwiML. */
+export function escapeTwiml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
 function twiml(message?: string): Response {
   const body = message
-    ? `<?xml version="1.0" encoding="UTF-8"?><Response><Message>${message}</Message></Response>`
+    ? `<?xml version="1.0" encoding="UTF-8"?><Response><Message>${escapeTwiml(message)}</Message></Response>`
     : `<?xml version="1.0" encoding="UTF-8"?><Response></Response>`;
   return new Response(body, { headers: { "content-type": "text/xml" } });
+}
+
+/** Delivery-status callbacks carry MessageStatus and no inbound Body. */
+const DELIVERY_STATUSES = new Set([
+  "accepted",
+  "queued",
+  "sending",
+  "sent",
+  "delivered",
+  "undelivered",
+  "failed",
+  "receiving",
+]);
+
+export function isDeliveryStatusCallback(params: Record<string, string>): boolean {
+  const status = params.MessageStatus ?? "";
+  if (!status || !DELIVERY_STATUSES.has(status)) return false;
+  // Inbound messages can include a status of "received" (not in this set) and
+  // always carry a Body. A real status callback has no customer message.
+  return !params.Body;
 }
 
 /**
@@ -278,7 +308,7 @@ export async function POST(req: Request): Promise<Response> {
   // by the carrier stays recorded as "sent" forever — the quietest lie in the
   // product, discovered when a customer says nobody ever told them anything.
   const messageStatus = params.MessageStatus ?? "";
-  if (messageStatus) {
+  if (isDeliveryStatusCallback(params)) {
     const sid = params.MessageSid ?? params.SmsSid ?? "";
     if (sid && (messageStatus === "failed" || messageStatus === "undelivered")) {
       const code = Number(params.ErrorCode ?? "") || undefined;

@@ -22,6 +22,7 @@ import {
 } from "@/lib/data/webhook-events";
 import { isAfterHours } from "@/lib/hours-util";
 import { logger } from "@/lib/logger";
+import { slimRetellPayload } from "@/lib/retell-payload";
 import { emitWebhook } from "@/lib/webhooks-emit";
 
 // node:crypto (signature verify) — force the Node runtime.
@@ -257,7 +258,9 @@ export async function POST(req: Request): Promise<Response> {
       retellCostCents:
         call.call_cost?.combined_cost != null ? Math.round(call.call_cost.combined_cost) : null,
       isAfterHours: isAfterHours(startAt, client.timezone, client.businessHours),
-      rawPayload: client.recordingDisclosureEnabled === false ? stripRecording(payload) : payload,
+      rawPayload: slimRetellPayload(
+        client.recordingDisclosureEnabled === false ? stripRecording(payload) : payload,
+      ),
     };
 
     // A number the owner blocked is normally turned away before the AI answers

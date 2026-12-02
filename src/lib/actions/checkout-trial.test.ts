@@ -16,7 +16,7 @@ let trialState: {
   comped: boolean;
   subscribed: boolean;
 };
-let subRow: { subId: string | null; status: string; plan: string | null; customerId?: string } | undefined;
+let subRow: { subId: string | null; status: string; plan: string | null; customerId?: string; stripeCustomerId?: string; stripeSubscriptionId?: string } | undefined;
 const createSession = vi.fn(async (_params: Record<string, unknown>) => ({
   url: "https://checkout.stripe.com/c/test",
 }));
@@ -175,6 +175,15 @@ describe("startSelfServeCheckoutAction", () => {
     expect(String((r as { error?: string }).error)).toMatch(/already on a plan/);
     expect(createSession).not.toHaveBeenCalled();
   });
+
+  it("does not open a second checkout when a past_due or incomplete subscription is already on file", async () => {
+    trialState = { ...none, subscribed: false };
+    subRow = { subId: "sub_1", stripeSubscriptionId: "sub_1", status: "past_due", plan: "starter", stripeCustomerId: "cus_1" };
+    const r = await startSelfServeCheckoutAction({ ok: false }, form());
+    expect(r).toMatchObject({ ok: false });
+    expect(String((r as { error?: string }).error)).toMatch(/already on a plan/);
+    expect(createSession).not.toHaveBeenCalled();
+  });
 });
 
 describe("startCheckoutAction (operator)", () => {
@@ -183,6 +192,14 @@ describe("startCheckoutAction (operator)", () => {
     expect(createSession).toHaveBeenCalledTimes(1);
     expectNoStripeTrial(createSession.mock.calls[0]![0] as Record<string, unknown>);
     expect(redirects).toEqual(["https://checkout.stripe.com/c/test"]);
+  });
+
+  it("refuses a second checkout when the business already has a live subscription", async () => {
+    subRow = { subId: "sub_1", stripeSubscriptionId: "sub_1", status: "active", plan: "starter", stripeCustomerId: "cus_1" };
+    const r = await startCheckoutAction({ ok: false }, form());
+    expect(r).toMatchObject({ ok: false });
+    expect(String((r as { error?: string }).error)).toMatch(/already has a subscription/);
+    expect(createSession).not.toHaveBeenCalled();
   });
 });
 

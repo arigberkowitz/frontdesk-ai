@@ -99,14 +99,17 @@ describe("the transfer tool we publish to Retell", () => {
       (tool) => tool.name === "transfer_to_human",
     )!;
 
-  // Warm transfer is why Ari's calls failed: the bridge step drops even when a
-  // human answers, and a voicemail classification can leave the agent silent.
-  it("uses a cold transfer, not the warm one that dropped the call", () => {
+  // Human detection is what keeps the caller out of voicemail; a spoken
+  // handoff is omitted because that's what used to drop the bridge.
+  it("uses a warm transfer with human detection and no spoken handoff", () => {
     const tool = transferTool("always") as Record<string, unknown>;
     expect(tool.type).toBe("transfer_call");
     expect(tool.transfer_option).toMatchObject({
-      type: "cold_transfer",
-      cold_transfer_mode: "sip_invite",
+      type: "warm_transfer",
+      opt_out_human_detection: false,
+      on_hold_music: "ringtone",
+      private_handoff_option: null,
+      public_handoff_option: null,
     });
   });
 
@@ -143,6 +146,14 @@ describe("the transfer tool we publish to Retell", () => {
       (x) => x.name === "transfer_to_human",
     )! as Record<string, unknown>;
     expect(tool.type).toBe("custom");
+    expect(tool.speak_during_execution).toBe(false);
+    expect(String(tool.description)).toMatch(/never tell the caller you are connecting/i);
+  });
+
+  it("does not speak 'connecting you' when the owner said never", () => {
+    const tool = transferTool("never") as Record<string, unknown>;
+    expect(tool.type).toBe("custom");
+    expect(tool.speak_during_execution).toBe(false);
   });
 });
 
