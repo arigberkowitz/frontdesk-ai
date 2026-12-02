@@ -46,7 +46,7 @@ describe("owner alerts fall back to email", () => {
 describe("signup defaults", () => {
   it("turns advertised features on, others untouched", () => {
     const d = signupDefaults(null);
-    expect(d).toMatchObject({ missedCallTextsEnabled: true, aiTextRepliesEnabled: true, missedCallAiCallbacksEnabled: true });
+    expect(d).toMatchObject({ missedCallTextsEnabled: true, aiTextRepliesEnabled: true, missedCallAiCallbacksEnabled: false });
     expect(d).not.toHaveProperty("escalationNumber");
     expect(d).not.toHaveProperty("reviewRequestsEnabled");
     expect(d).not.toHaveProperty("recallEnabled");

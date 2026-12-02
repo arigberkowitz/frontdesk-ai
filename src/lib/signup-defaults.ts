@@ -5,8 +5,9 @@ import { toE164 } from "@/lib/format";
  *
  * The homepage and the pricing cards sell missed-call text-back and AI text
  * replies as part of the product, so they start ON for a new business (the
- * owner can switch either off). The AI phone call-back switch also starts on;
- * it only does anything once the platform turns AI call-backs on.
+ * owner can switch either off). The AI phone call-back switch starts OFF —
+ * outbound AI voice calls stay off until the owner opts in, and they only
+ * do anything once the platform also turns AI call-backs on.
  *
  * Review requests, recall, smart rebooking and outbound recovery are NOT
  * advertised as automatic and stay off until the owner opts in.
@@ -19,7 +20,7 @@ export function signupDefaults(ownerCell: string | null | undefined) {
   return {
     missedCallTextsEnabled: true,
     aiTextRepliesEnabled: true,
-    missedCallAiCallbacksEnabled: true,
+    missedCallAiCallbacksEnabled: false,
     ...(cell ? { escalationNumber: cell } : {}),
   };
 }

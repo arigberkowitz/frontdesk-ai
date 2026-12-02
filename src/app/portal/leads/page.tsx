@@ -14,6 +14,7 @@ import { LeadFollowup } from "@/components/portal/lead-followup";
 import { formatPhone } from "@/lib/format";
 import { InitialsAvatar } from "@/components/portal/visual";
 import { vocabFor } from "@/lib/vocab";
+import { env } from "@/lib/env";
 
 export const metadata: Metadata = { title: "Leads" };
 
@@ -188,6 +189,7 @@ export default async function PortalLeadsPage() {
                     // appointment" — the caller told us both on the call.
                     service={l.service}
                     timing={l.urgency}
+                    aiCallbacksAvailable={env.MISSED_CALL_AI_CALLBACKS}
                   />
                 </div>
               </li>
