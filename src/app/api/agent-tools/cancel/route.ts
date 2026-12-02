@@ -1,4 +1,3 @@
-import { discardZoomMeeting } from "@/lib/meeting-links";
 import { after } from "next/server";
 import { authorizeAgentTool, type ToolClient } from "@/lib/agent-tools-auth";
 import { integrations } from "@/lib/env";
@@ -15,7 +14,7 @@ import {
 } from "@/lib/verification-code";
 import { getCallByRetellId } from "@/lib/data/calls";
 import { cancelAppointment, findUpcomingAppointmentsByPhone } from "@/lib/data/appointments";
-import { getBookingProviderForClient } from "@/lib/booking";
+import { removeAppointmentEvent } from "@/lib/calendar-events";
 import { parseInClientTimezone } from "@/lib/hours-util";
 import { notifyOwnerCancellation } from "@/lib/notify";
 import { spokenDateTime } from "@/lib/slot-label";
@@ -105,23 +104,25 @@ export async function POST(req: Request): Promise<Response> {
     target = hit;
   }
 
-  // Best-effort cancel on the external calendar; the local record is the source
-  // of truth for slot capacity, so never let a provider hiccup block the caller.
-  if (target.externalBookingId) {
-    try {
-      const provider = getBookingProviderForClient(client);
-      if (provider.isConfigured()) {
-        await provider.cancelBooking(target.externalBookingId, "Cancelled by caller via FrontDesk AI");
+  // Take the event off the calendar. The local record is the source of truth
+  // for capacity, so a provider hiccup never blocks the caller — but a slot
+  // whose event is left behind still reads as busy on Google / Outlook and is
+  // never offered again. So: one bounded attempt now (a 404 / 410 means it was
+  // already gone and counts as done); if that fails, retry in the background
+  // after the reply, and the daily sweep catches whatever is still left.
+  const removal = await removeAppointmentEvent(client, target, "Cancelled by caller via FrontDesk AI");
+  if (removal === "failed") {
+    after(async () => {
+      await new Promise((r) => setTimeout(r, 2_000));
+      const again = await removeAppointmentEvent(client, target, "Cancelled by caller via FrontDesk AI");
+      if (again === "failed") {
+        logger.error("agent-tools.cancel.event_left_behind", {
+          clientId: client.id,
+          appointmentId: target.id,
+          detail: "Calendar event could not be deleted; the daily sweep will try again.",
+        });
       }
-      // The Zoom meeting made for this appointment goes too (best-effort).
-      await discardZoomMeeting(client, target.zoomMeetingId);
-    } catch (err) {
-      logger.error("agent-tools.cancel.provider_failed", {
-        clientId: client.id,
-        appointmentId: target.id,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
+    });
   }
 
   const cancelled = await cancelAppointment(client.id, target.id);

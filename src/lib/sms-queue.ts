@@ -1,5 +1,5 @@
 import "server-only";
-import { dueSms, getTextingPrefs, markSms } from "@/lib/data/texting-prefs";
+import { claimQueuedSms, dueSms, getTextingPrefs, markSms } from "@/lib/data/texting-prefs";
 import { isOptedOut } from "@/lib/data/sms-optouts";
 import { notifier } from "@/lib/notifier";
 import { logger } from "@/lib/logger";
@@ -12,6 +12,9 @@ export async function flushSmsQueue(now = new Date()): Promise<{ sent: number; d
   const out = { sent: 0, dropped: 0, failed: 0 };
   for (const row of await dueSms(now)) {
     try {
+      // Take the row first. dueSms() is a plain read: two flushes that overlap
+      // both see the same queued rows, and only one may send each.
+      if (!(await claimQueuedSms(row.id))) continue;
       const prefs = await getTextingPrefs(row.clientId);
       if (prefs && !prefs.textingEnabled) {
         await markSms(row.id, "dropped", "texting_off");

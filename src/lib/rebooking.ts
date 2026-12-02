@@ -19,7 +19,7 @@ import {
   transitionOffer,
 } from "@/lib/data/rebook-offers";
 import { calendarSlotIsFree, getBookingProviderForClient, type BookingProvider } from "@/lib/booking";
-import { moveAppointmentEvent } from "@/lib/calendar-events";
+import { moveAppointmentEvent, removeAppointmentEvent } from "@/lib/calendar-events";
 import { discardZoomMeeting, planMeeting, type MeetingPlan } from "@/lib/meeting-links";
 import { businessWideBlocks, checkSlot, type AvailabilityBlockLite } from "@/lib/booking-window";
 import { withinTextingHours } from "@/lib/appointment-messages";
@@ -352,16 +352,9 @@ async function releaseOld(
   // calendarHandled: the reschedule already moved (or deleted) this
   // appointment's event — deleting by its id now would delete the MOVED event.
   if (appt.externalBookingId && !opts.calendarHandled) {
-    try {
-      const provider = getBookingProviderForClient(client);
-      if (provider.isConfigured()) await provider.cancelBooking(appt.externalBookingId, reason);
-      await discardZoomMeeting(client, appt.zoomMeetingId);
-    } catch (err) {
-      logger.error("rebook.provider_cancel_failed", {
-        clientId: client.id,
-        appointmentId: appt.id,
-        error: err instanceof Error ? err.message : String(err),
-      });
+    const removal = await removeAppointmentEvent(client, appt, reason);
+    if (removal === "failed") {
+      logger.error("rebook.provider_cancel_failed", { clientId: client.id, appointmentId: appt.id });
     }
   }
   const cancelled = await cancelAppointment(client.id, appt.id);

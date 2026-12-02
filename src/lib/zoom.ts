@@ -1,4 +1,5 @@
 import "server-only";
+import { timedFetch } from "./timed-fetch";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { clients } from "@/db/schema";
@@ -85,7 +86,7 @@ function toTokens(d: TokenResponse): ZoomTokens {
 }
 
 async function tokenRequest(params: Record<string, string>): Promise<{ ok: true; tokens: ZoomTokens } | { ok: false; status: number; body: string }> {
-  const res = await fetch(`${ZOOM_OAUTH}/token`, {
+  const res = await timedFetch(`${ZOOM_OAUTH}/token`, {
     method: "POST",
     headers: { Authorization: basicAuth(), "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(params),
@@ -100,7 +101,7 @@ export async function exchangeZoomCode(code: string): Promise<{ tokens: ZoomToke
   if (!r.ok) throw new Error(`Zoom token exchange failed: ${r.status} ${r.body}`);
   let email: string | null = null;
   try {
-    const me = await fetch(`${ZOOM_API}/users/me`, { headers: { Authorization: `Bearer ${r.tokens.a}` } });
+    const me = await timedFetch(`${ZOOM_API}/users/me`, { headers: { Authorization: `Bearer ${r.tokens.a}` } });
     if (me.ok) email = ((await me.json()) as { email?: string }).email ?? null;
   } catch {
     /* display only */
@@ -175,7 +176,7 @@ export async function getZoomAccessToken(client: ZoomConn): Promise<string> {
 
 async function zoomFetch(client: ZoomConn, path: string, init: RequestInit): Promise<Response> {
   const token = await getZoomAccessToken(client);
-  const res = await fetch(`${ZOOM_API}${path}`, {
+  const res = await timedFetch(`${ZOOM_API}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
   });
@@ -245,7 +246,7 @@ export async function deleteZoomMeeting(client: ZoomConn, meetingId: string): Pr
  */
 export async function revokeZoomTokens(tokens: ZoomTokens): Promise<boolean> {
   try {
-    const res = await fetch(`${ZOOM_OAUTH}/revoke`, {
+    const res = await timedFetch(`${ZOOM_OAUTH}/revoke`, {
       method: "POST",
       headers: { Authorization: basicAuth(), "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ token: tokens.a }),

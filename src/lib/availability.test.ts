@@ -122,3 +122,37 @@ describe("computeAvailability", () => {
     expect(Math.max(...starts)).toBeLessThanOrEqual(15);
   });
 });
+
+describe("computeAvailability: what gets offered", () => {
+  it("spreads the default eight offers over several days and both halves of the day", () => {
+    const { slots } = run({ durationMin: 30 });
+    expect(slots).toHaveLength(8);
+    const day = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date(iso));
+    expect(new Set(slots.map((s) => day(s.startAt))).size).toBeGreaterThanOrEqual(3);
+    expect(slots.some((s) => hourOf(s.startAt) < 12)).toBe(true);
+    expect(slots.some((s) => hourOf(s.startAt) >= 12)).toBe(true);
+  });
+
+  it("never offers a time inside the minimum lead", () => {
+    const { slots } = run({ durationMin: 30, minLeadMin: 60, nowMs: MON_9AM - 5 * 60_000, limit: 50 });
+    for (const s of slots) expect(Date.parse(s.startAt)).toBeGreaterThanOrEqual(MON_9AM - 5 * 60_000 + 60 * 60_000);
+  });
+
+  it("subtracts FrontDesk's own appointments passed as extraBusy", () => {
+    const { slots } = run({
+      durationMin: 60,
+      limit: 50,
+      extraBusy: [{ start: new Date(MON_9AM + 3_600_000).toISOString(), end: new Date(MON_9AM + 2 * 3_600_000).toISOString() }],
+    });
+    expect(slots.map((s) => s.startAt)).not.toContain(new Date(MON_9AM + 3_600_000).toISOString());
+  });
+
+  it("keeps a gap between appointments when a buffer is set", () => {
+    const busy = [{ start: new Date(MON_9AM + 3_600_000).toISOString(), end: new Date(MON_9AM + 2 * 3_600_000).toISOString() }];
+    const touching = run({ durationMin: 60, limit: 50, busy }).slots.map((s) => s.startAt);
+    expect(touching).toContain(new Date(MON_9AM + 2 * 3_600_000).toISOString());
+    const gapped = run({ durationMin: 60, limit: 50, busy, bufferMin: 15 }).slots.map((s) => s.startAt);
+    expect(gapped).not.toContain(new Date(MON_9AM + 2 * 3_600_000).toISOString());
+    expect(gapped).not.toContain(new Date(MON_9AM).toISOString());
+  });
+});

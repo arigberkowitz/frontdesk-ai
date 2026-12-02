@@ -13,7 +13,13 @@ export async function recordWebhookEvent(input: {
   source: Source;
   externalId: string;
   eventType: string;
-  payload: unknown;
+  /**
+   * Ignored. Raw vendor payloads used to be stored here as well as on
+   * `calls.raw_payload`, which doubled database size and was never read —
+   * only `(source, externalId)` is required to dedupe replays. Existing
+   * blobs are nulled by the retention job.
+   */
+  payload?: unknown;
 }): Promise<{ isNew: boolean; event?: WebhookEvent }> {
   const inserted = await db
     .insert(webhookEvents)
@@ -21,7 +27,7 @@ export async function recordWebhookEvent(input: {
       source: input.source,
       externalId: input.externalId,
       eventType: input.eventType,
-      payload: input.payload,
+      payload: null,
     })
     .onConflictDoNothing({ target: [webhookEvents.source, webhookEvents.externalId] })
     .returning();

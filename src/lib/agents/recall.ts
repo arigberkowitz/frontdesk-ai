@@ -14,6 +14,13 @@ import {
   type RecallCandidate,
 } from "@/lib/recall";
 import { notifier } from "@/lib/notifier";
+import {
+  localMonthKey,
+  MARKETING_WINDOW_DAYS,
+  atMarketingCap,
+  phoneKey,
+} from "@/lib/revenue-texts";
+import { loadTextHistory } from "@/lib/data/revenue-texts";
 import { logger } from "@/lib/logger";
 import { mapLimit, outOfBudget } from "./util";
 
@@ -159,7 +166,17 @@ export async function recallForClient(client: Client, now = new Date()): Promise
   // Only people who agreed to texts from this business (a stored sms_consents
   // row) get a recall nudge. Opt-out alone isn't permission.
   const consented = await getConsentedPhones(client.id, "recall");
+  let overMonthlyCap = 0;
   try {
+    // "No more than a couple of texts a month": the consent callers agreed to
+    // (and the privacy policy) promise it, so cap follow-up texts (win-back,
+    // review request, recall together) per person over a rolling 30 days.
+    // Throws on a DB error, so without history nothing is sent.
+    const history = await loadTextHistory(client.id, "recall", {
+      kindWindowDays: MARKETING_WINDOW_DAYS,
+      capWindowDays: MARKETING_WINDOW_DAYS,
+      now,
+    });
     for (const { appt, serviceName } of due.slice(0, MAX_SENDS_PER_CLIENT)) {
       const to = appt.customerPhone!.trim();
       if (!isConsented(consented, to)) {
@@ -167,6 +184,11 @@ export async function recallForClient(client: Client, now = new Date()): Promise
         continue;
       }
       if (await isOptedOut(to, client.id)) continue;
+      const pk = phoneKey(to);
+      if (pk && atMarketingCap(history.marketingCount.get(pk) ?? 0)) {
+        overMonthlyCap += 1;
+        continue;
+      }
       const body = recallBody({
         businessName: client.name,
         customerName: appt.customerName,
@@ -177,6 +199,8 @@ export async function recallForClient(client: Client, now = new Date()): Promise
       const result = await notifier.sendSms({
         to,
         body,
+        // One recall nudge per appointment per month, claimed atomically.
+        idempotencyKey: `recall:${appt.id}:${localMonthKey(now, client.timezone)}`,
         log: { clientId: client.id, kind: "recall", appointmentId: appt.id },
       });
       if (result.skipped) {
@@ -194,6 +218,7 @@ export async function recallForClient(client: Client, now = new Date()): Promise
         error: failed ? (result.error ?? "Send failed") : null,
       });
       if (!failed) sent += 1;
+      if (pk) history.marketingCount.set(pk, (history.marketingCount.get(pk) ?? 0) + 1);
     }
     if (run) {
       await db
@@ -201,7 +226,7 @@ export async function recallForClient(client: Client, now = new Date()): Promise
         .set({
           status: "succeeded",
           finishedAt: new Date(),
-          stats: { attempted: due.length, sent, notSent, noConsent },
+          stats: { attempted: due.length, sent, notSent, noConsent, overMonthlyCap },
         })
         .where(eq(agentRuns.id, run.id));
     }

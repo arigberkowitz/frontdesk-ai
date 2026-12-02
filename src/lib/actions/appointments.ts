@@ -18,9 +18,7 @@ import {
   createAppointment,
   hasOverlappingAppointment,
 } from "@/lib/data/appointments";
-import { getBookingProviderForClient } from "@/lib/booking";
-import { pushAppointmentToCalendar } from "@/lib/calendar-events";
-import { discardZoomMeeting } from "@/lib/meeting-links";
+import { pushAppointmentToCalendar, removeAppointmentEvent } from "@/lib/calendar-events";
 import { logger } from "@/lib/logger";
 import { isProviderFree, listProviders } from "@/lib/data/providers";
 import { parseInClientTimezone } from "@/lib/hours-util";
@@ -187,22 +185,11 @@ export async function cancelAppointmentAction(
   // slot is open again". It isn't: the event is still on the owner's calendar,
   // blocking the slot, and the one person who could fix it has been told
   // everything is fine. Say what actually happened.
-  let calendarStillHolds = false;
-  if (cancelled.externalBookingId) {
-    try {
-      const provider = getBookingProviderForClient(client);
-      if (provider.isConfigured()) {
-        await provider.cancelBooking(cancelled.externalBookingId, "Cancelled from FrontDesk AI");
-      }
-      await discardZoomMeeting(client, cancelled.zoomMeetingId);
-    } catch (err) {
-      calendarStillHolds = true;
-      logger.error("appointments.cancel.provider_failed", {
-        clientId,
-        appointmentId,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
+  // A missing event (already deleted by the owner) is fine; "failed" is not.
+  const removal = await removeAppointmentEvent(client, cancelled, "Cancelled from FrontDesk AI");
+  const calendarStillHolds = removal === "failed";
+  if (calendarStillHolds) {
+    logger.error("appointments.cancel.provider_failed", { clientId, appointmentId });
   }
 
   revalidatePath("/portal/appointments");

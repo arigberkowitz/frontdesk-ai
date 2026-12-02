@@ -54,7 +54,10 @@ const cancelAppointment = vi.fn(async (_c: string, id: string) => ({ ...OLD, id,
 const dbSets: Array<Record<string, unknown>> = [];
 const notifyOwnerCancellation = vi.fn(async (..._a: unknown[]) => {});
 
-vi.mock("next/server", () => ({ after: vi.fn() }));
+// after() callbacks are collected, then run by the test once the reply is back
+// (in production they run after the response is sent).
+const afterCallbacks: Array<() => unknown> = [];
+vi.mock("next/server", () => ({ after: (fn: () => unknown) => void afterCallbacks.push(fn) }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/agent-tools-auth", () => ({
   authorizeAgentTool: async () => ({
@@ -115,6 +118,7 @@ beforeEach(() => {
   args = { datetime: "2031-03-04T15:00:00", service: "Cleaning", reschedule_from: "2031-03-03T10:00:00" };
   provider = { name: "google-calendar", isConfigured: () => true, busyBetween, createBooking, cancelBooking, moveBooking };
   dbSets.length = 0;
+  afterCallbacks.length = 0;
   for (const f of [createBooking, cancelBooking, moveBooking, busyBetween, reserveAppointment, cancelAppointment, notifyOwnerCancellation]) f.mockClear();
 });
 
@@ -139,6 +143,9 @@ describe("book tool reschedule_from (AI text replies)", () => {
     ]);
     expect(cancelBooking).not.toHaveBeenCalled();
     expect(cancelAppointment).toHaveBeenCalledWith(CLIENT.id, "appt-old");
+    // The owner's alert is sent after the reply, so the caller never waits on it.
+    expect(notifyOwnerCancellation).not.toHaveBeenCalled();
+    await Promise.all(afterCallbacks.map((f) => f()));
     expect(notifyOwnerCancellation).toHaveBeenCalledWith(CLIENT, expect.objectContaining({ id: "appt-old" }), "text");
   });
 

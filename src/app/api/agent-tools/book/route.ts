@@ -6,7 +6,7 @@ import {
   hasOverlappingAppointment,
   reserveAppointment,
 } from "@/lib/data/appointments";
-import { findFreeProvider } from "@/lib/data/providers";
+import { findFreeProvider, listProviders } from "@/lib/data/providers";
 import { listActiveBlocks } from "@/lib/data/availability-blocks";
 import { calendarSlotIsFree, getBookingProviderForClient, type BookingProvider } from "@/lib/booking";
 import { moveAppointmentEvent } from "@/lib/calendar-events";
@@ -242,7 +242,12 @@ export async function POST(req: Request): Promise<Response> {
   // creating a second event now.
   let mover: BookingProvider | null = null;
   try {
-    const provider = getBookingProviderForClient(client);
+    // Staff sharing one calendar: it's only full when every person is taken
+    // (see GoogleCalendarBookingProvider.busy), so say how many there are.
+    const staffCapacity = client.staffModeEnabled
+      ? Math.max(1, (await listProviders(client.id)).filter((p) => p.isActive).length)
+      : undefined;
+    const provider = getBookingProviderForClient(client, { staffCapacity });
     if (provider.isConfigured()) {
       if (moving?.externalBookingId && provider.moveBooking) mover = provider;
       // A caller-named time must be free on the REAL calendar too (Google and
@@ -376,12 +381,33 @@ export async function POST(req: Request): Promise<Response> {
           serviceId: released.serviceId,
         }),
       );
-      await notifyOwnerCancellation(client, released, "text");
+      // The owner's alert goes out after the reply: the caller is waiting.
+      after(() =>
+        notifyOwnerCancellation(client, released, "text").catch((err) =>
+          logger.error("agent-tools.book.cancel_alert_failed", {
+            clientId: client.id,
+            appointmentId: released.id,
+            error: err instanceof Error ? err.message : String(err),
+          }),
+        ),
+      );
     }
     logger.info("agent-tools.book.rescheduled", { clientId: client.id, from: moving.id, to: appt.id });
   }
 
-  await notifyOwnerBooking(client, appt);
+  // The owner's "new booking" text and email go out AFTER the reply. Awaiting
+  // them here made the caller wait, in silence, for Twilio and the mail API
+  // before the agent could say "you're booked" (2–5 seconds on a slow day).
+  // The booking is already saved; an alert that fails is logged, not fatal.
+  after(() =>
+    notifyOwnerBooking(client, appt).catch((err) =>
+      logger.error("agent-tools.book.owner_alert_failed", {
+        clientId: client.id,
+        appointmentId: appt.id,
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    ),
+  );
 
   // Video appointment whose link couldn't be made: the booking stands, the
   // owner is told (and the agent is told, below, not to promise a link).

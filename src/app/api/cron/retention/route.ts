@@ -43,6 +43,7 @@ export async function GET(req: Request): Promise<Response> {
     ok: true,
     clientsPurged: result.clientsPurged,
     webhookPayloadsCleared: result.webhookPayloadsCleared,
+    callRawPayloadsCleared: result.callRawPayloadsCleared,
     waitlistExpired: waitlist.expired,
     waitlistRequeued: waitlist.requeued,
     trialNumbersReleased: lapsed.released,

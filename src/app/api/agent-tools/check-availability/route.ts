@@ -6,6 +6,14 @@ import { getBookingProviderForClient } from "@/lib/booking";
 import { logger } from "@/lib/logger";
 import { localSlot } from "@/lib/slot-label";
 import { resolveDateRange } from "@/lib/date-range";
+import { listAppointmentsInRange } from "@/lib/data/appointments";
+import { listProviders } from "@/lib/data/providers";
+import {
+  appointmentBusy,
+  DEFAULT_BUFFER_MINUTES,
+  MIN_LEAD_MINUTES,
+  OFFER_COUNT,
+} from "@/lib/slot-picker";
 
 export const runtime = "nodejs";
 
@@ -35,9 +43,15 @@ export async function POST(req: Request): Promise<Response> {
   // meant "Thursday" late on Tuesday only ever saw Wednesday's first slots.
   const range = resolveDateRange(args.date_range, client.timezone);
   try {
+    // Staff mode with several people on one calendar: the business is only
+    // full when every one of them is taken, so the provider counts overlapping
+    // events against this number instead of treating any one as "booked".
+    const staffCapacity = client.staffModeEnabled
+      ? Math.max(1, (await listProviders(client.id)).filter((p) => p.isActive).length)
+      : undefined;
     // Resolving the provider decrypts a stored secret — keep it inside the try so a
     // bad/rotated key degrades to "take a message" instead of 500-ing mid-call.
-    const provider = getBookingProviderForClient(client);
+    const provider = getBookingProviderForClient(client, { staffCapacity });
     if (!provider.isConfigured()) {
       return Response.json({
         status: "no_calendar",
@@ -64,6 +78,14 @@ export async function POST(req: Request): Promise<Response> {
     // person is their leave; treating it as a shutdown made a single hygienist's
     // Friday off read as "we're fully booked all Friday".
     const blocks = businessWideBlocks(await listActiveBlocks(client.id));
+    // What's already in FrontDesk's own book. The calendar doesn't always show
+    // it (a booking whose event failed to sync, one entered by hand, an
+    // appointment moved in the portal), and the agent used to offer those times.
+    const existing = await listAppointmentsInRange(
+      client.id,
+      new Date(range.start.getTime() - 60 * 60_000),
+      new Date(range.end.getTime() + 60 * 60_000),
+    );
     const slots = await provider.getAvailability({
       durationMin,
       rangeStart: range.start.toISOString(),
@@ -71,6 +93,15 @@ export async function POST(req: Request): Promise<Response> {
       timezone: client.timezone,
       businessHours: client.businessHours,
       blocks,
+      extraBusy: appointmentBusy(existing, {
+        staffCapacity,
+        serviceId: service?.id ?? null,
+        serviceCapacity: service?.providerCount ?? 1,
+      }),
+      // Never offer a time the caller can't reach, and keep a gap between jobs.
+      minLeadMin: MIN_LEAD_MINUTES,
+      bufferMin: DEFAULT_BUFFER_MINUTES,
+      limit: OFFER_COUNT,
     });
 
     if (slots.length === 0) {
@@ -87,7 +118,7 @@ export async function POST(req: Request): Promise<Response> {
       status: "ok",
       service: service?.name,
       timezone: client.timezone,
-      available_slots: slots.slice(0, 8).map((s) => localSlot(s.startAt, client.timezone)),
+      available_slots: slots.slice(0, OFFER_COUNT).map((s) => localSlot(s.startAt, client.timezone)),
       say: `Offer only these times, using each slot's label (already in ${client.timezone}). Never invent a time that is not in this list. When booking, pass the slot's start exactly.`,
     });
   } catch (err) {

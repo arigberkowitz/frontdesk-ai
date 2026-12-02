@@ -17,6 +17,7 @@ import { hasSmsConsent } from "@/lib/data/sms-consents";
 import { getCustomerLanguage } from "@/lib/data/customer-languages";
 import { withinTextingHours } from "@/lib/appointment-messages";
 import { isBlocked } from "@/lib/spam";
+import { aiCallBlockReason } from "@/lib/voice-call-gate";
 import { toE164 } from "@/lib/format";
 import { env, integrations } from "@/lib/env";
 import { notifier } from "@/lib/notifier";
@@ -194,6 +195,11 @@ export async function deliverCallback(
   const reason = row.reason as CallbackReason;
 
   if (aiCallbackAllowed(client)) {
+    // An AI-voiced call is a robocall: honour every do-not-contact list before
+    // dialing (STOP / plain-language opt-outs and the business's blocked
+    // numbers). Blocked → no call, and no text either: it's a hard stop.
+    const block = await aiCallBlockReason(client, to);
+    if (block) return skip(row, block);
     const placed = await placeAiCallback(client, row, to, reason);
     if (placed) {
       await updateCallback(row.id, { status: "sent", channel: "ai_call", sentAt: now, retellCallId: placed });
@@ -207,8 +213,11 @@ export async function deliverCallback(
   const result = await notifier.sendSms({
     to,
     body,
+    // The daily sweep and the Retell webhook can both hold the same pending row.
+    idempotencyKey: `missed_call_text:${row.id}`,
     log: { clientId: client.id, kind: MISSED_CALL_SMS_KIND },
   });
+  if (result.duplicate) return "deferred";
   if (result.skipped) return skip(row, "sms_not_configured");
   if (!result.ok) {
     await updateCallback(row.id, { status: "failed", channel: "sms", error: result.error ?? "send failed" });

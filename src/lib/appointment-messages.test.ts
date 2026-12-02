@@ -6,9 +6,12 @@ import {
   dueForReminder,
   reminderText,
   withinTextingHours,
+  REMINDER_CRON_UTC_HOURS,
+  QUIET_BEFORE_HOUR,
   type ReminderCandidate,
   stripPhoneNumbers,
 } from "./appointment-messages";
+import vercel from "../../vercel.json";
 
 const HOUR = 3_600_000;
 const NOW = Date.parse("2026-08-05T17:00:00Z");
@@ -87,6 +90,47 @@ describe("texting hours", () => {
   it("won't text late at night", () => {
     // 04:00 UTC is 9pm the previous day in Los Angeles.
     expect(withinTextingHours(at("2026-08-06T04:00:00Z"), "America/Los_Angeles")).toBe(false);
+  });
+
+  it("blocks the old single 16:00 UTC run in winter PST, and allows 17:00 UTC", () => {
+    // 2026-01-15 is standard time: PT is UTC-8, so 16:00Z is 8am PST (< 9am).
+    expect(withinTextingHours(at("2026-01-15T16:00:00Z"), "America/Los_Angeles")).toBe(false);
+    expect(withinTextingHours(at("2026-01-15T17:00:00Z"), "America/Los_Angeles")).toBe(true);
+  });
+
+  it("allows the 16:00 UTC run in summer PDT (9am Pacific)", () => {
+    // 2026-08-05 is daylight time: PT is UTC-7, so 16:00Z is 9am PDT.
+    expect(withinTextingHours(at("2026-08-05T16:00:00Z"), "America/Los_Angeles")).toBe(true);
+  });
+
+  it("covers Eastern, Central, Mountain, Pacific, Alaska, and Hawaii in winter and summer", () => {
+    const zones = [
+      "America/New_York",
+      "America/Chicago",
+      "America/Denver",
+      "America/Los_Angeles",
+      "America/Anchorage",
+      "Pacific/Honolulu",
+    ];
+    const winter = "2026-01-15";
+    const summer = "2026-08-05";
+    for (const day of [winter, summer]) {
+      for (const tz of zones) {
+        const hits = REMINDER_CRON_UTC_HOURS.filter((hour) =>
+          withinTextingHours(at(`${day}T${String(hour).padStart(2, "0")}:00:00Z`), tz),
+        );
+        expect(hits.length, `${tz} on ${day}`).toBeGreaterThan(0);
+        expect(QUIET_BEFORE_HOUR).toBe(9);
+      }
+    }
+  });
+
+  it("registers those UTC hours in vercel.json so the schedule cannot drift from the tests", () => {
+    const hours = vercel.crons
+      .filter((c) => c.path === "/api/cron/appointment-reminders")
+      .map((c) => Number(/^0 (\d+) \* \* \*$/.exec(c.schedule)?.[1]))
+      .sort((a, b) => a - b);
+    expect(hours).toEqual([...REMINDER_CRON_UTC_HOURS]);
   });
 });
 

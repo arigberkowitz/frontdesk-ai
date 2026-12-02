@@ -24,7 +24,14 @@ vi.mock("@/lib/agent-tools-auth", () => ({
 const callRow = { value: { id: "call-db-1", direction: "inbound" } as { id: string; direction: string } | null };
 vi.mock("@/lib/data/calls", () => ({ getCallByRetellId: async () => callRow.value }));
 const createLead = vi.fn(async (_c: string, l: Record<string, unknown>) => ({ id: "lead-1", createdAt: new Date(), ...l }));
-vi.mock("@/lib/data/leads", () => ({ createLead }));
+const upsert = vi.hoisted(() => ({ created: true, escalated: false }));
+vi.mock("@/lib/data/leads", () => ({
+  upsertLeadForCall: async (c: string, l: Record<string, unknown>) => ({
+    lead: await createLead(c, l),
+    created: upsert.created,
+    escalated: upsert.escalated,
+  }),
+}));
 const notifyOwnerLead = vi.fn(async () => {});
 vi.mock("@/lib/notify", () => ({ notifyOwnerLead }));
 
@@ -41,6 +48,8 @@ beforeEach(() => {
   consent.record.mockClear();
   consent.pro = true;
   consent.flags = {};
+  upsert.created = true;
+  upsert.escalated = false;
 });
 
 describe("quote text consent (owner-controlled)", () => {
@@ -110,5 +119,31 @@ describe("message tool alert", () => {
     });
     expect(notifyOwnerLead).toHaveBeenCalledTimes(1);
     expect((notifyOwnerLead.mock.calls[0] as unknown[])[2]).toEqual({ emergency: true });
+  });
+
+  it("a repeated take_message for the same call refines the lead and sends no second alert", async () => {
+    auth.channel = "web_chat";
+    auth.retellCallId = null;
+    callRow.value = null;
+    upsert.created = false;
+    const res = await post();
+    expect((await res.json()).success).toBe(true);
+    expect(notifyOwnerLead).not.toHaveBeenCalled();
+  });
+
+  it("a repeat that turns the message into an emergency does alert the owner", async () => {
+    auth.extra = { emergency: true, urgency: "gas smell" };
+    upsert.created = false;
+    upsert.escalated = true;
+    await post();
+    expect(notifyOwnerLead).toHaveBeenCalledTimes(1);
+  });
+
+  it("a repeated emergency that was already alerted is not alerted twice", async () => {
+    auth.extra = { emergency: true };
+    upsert.created = false;
+    upsert.escalated = false;
+    await post();
+    expect(notifyOwnerLead).not.toHaveBeenCalled();
   });
 });

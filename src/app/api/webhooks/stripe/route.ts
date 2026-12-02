@@ -20,6 +20,7 @@ import { clientIdForInvoice, notifyBillingHold, notifyPaymentFailed } from "@/li
 import { onPaymentHold } from "@/lib/billing-hold";
 import { recordFirstPayment } from "@/lib/data/subscription-payment";
 import { isSuspended } from "@/lib/operator/suspension";
+import { shouldIgnoreSubscriptionEvent } from "@/lib/billing-subscription";
 
 export const runtime = "nodejs";
 
@@ -59,10 +60,31 @@ async function upsert(clientId: string, sub: Stripe.Subscription): Promise<SubSt
     undefined;
   const plan = planKey ? PLANS[planKey] : undefined;
   const [previous] = await db
-    .select({ plan: subscriptions.plan, status: subscriptions.status })
+    .select({
+      plan: subscriptions.plan,
+      status: subscriptions.status,
+      stripeSubscriptionId: subscriptions.stripeSubscriptionId,
+    })
     .from(subscriptions)
     .where(eq(subscriptions.clientId, clientId))
     .limit(1);
+  if (
+    shouldIgnoreSubscriptionEvent({
+      incomingId: sub.id,
+      incomingStatus: sub.status,
+      currentId: previous?.stripeSubscriptionId,
+      currentStatus: previous?.status,
+    })
+  ) {
+    logger.info("stripe.webhook.ignored_stale_subscription", {
+      clientId,
+      ignored: sub.id,
+      ignoredStatus: sub.status,
+      kept: previous?.stripeSubscriptionId,
+      keptStatus: previous?.status,
+    });
+    return (previous?.status ?? "canceled") as SubStatus;
+  }
   const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
 
   const values = {

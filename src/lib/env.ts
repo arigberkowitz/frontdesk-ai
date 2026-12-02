@@ -132,6 +132,12 @@ export const env = {
   // Unset = no reply-to (the sending domain has no inbox) and emails point to
   // the in-portal Help page instead of "just reply".
   SUPPORT_EMAIL: (process.env.SUPPORT_EMAIL ?? "").trim(),
+  // The business's physical mailing address, printed in every email footer
+  // (CAN-SPAM requires a valid postal address in commercial email). A street
+  // address or a PO box / mail drop where you can receive mail, on one line,
+  // e.g. "PO Box 123, San Francisco, CA 94103". Deliberately no default: it is
+  // never invented, and emails omit the line (with a logged warning) until set.
+  BUSINESS_POSTAL_ADDRESS: (process.env.BUSINESS_POSTAL_ADDRESS ?? "").trim(),
   // Web push (owner phone notifications for new texts and bookings). All three
   // or nothing: without them the opt-in in Settings → Alerts is hidden and no
   // push is ever attempted. Generate with `npx web-push generate-vapid-keys`

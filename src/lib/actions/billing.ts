@@ -22,6 +22,39 @@ import {
   inlinePriceTaxBehavior,
   subscriptionAutomaticTaxParams,
 } from "@/lib/stripe-automatic-tax";
+import { EXISTING_SUB_STATUSES } from "@/lib/billing-subscription";
+
+
+const ALREADY_SUBSCRIBED =
+  "You're already on a plan — nothing more to pay. Switch plans from Settings → Your plan.";
+const ALREADY_SUBSCRIBED_OPERATOR =
+  "This business already has a subscription. Switch plans or open the billing portal instead of starting a second checkout.";
+
+/** The Stripe customer to reuse, and whether a second checkout would stack subscriptions. */
+async function existingBillingCustomer(clientId: string): Promise<{
+  stripeCustomerId: string | null;
+  blocksCheckout: boolean;
+}> {
+  const [row] = await db
+    .select({
+      stripeCustomerId: subscriptions.stripeCustomerId,
+      stripeSubscriptionId: subscriptions.stripeSubscriptionId,
+      status: subscriptions.status,
+    })
+    .from(subscriptions)
+    .where(eq(subscriptions.clientId, clientId))
+    .limit(1);
+  return {
+    stripeCustomerId: row?.stripeCustomerId ?? null,
+    blocksCheckout: Boolean(row?.stripeSubscriptionId && row.status && EXISTING_SUB_STATUSES.has(row.status)),
+  };
+}
+
+function checkoutCustomerParams(email: string | null | undefined, stripeCustomerId: string | null) {
+  // Prefer the existing Stripe customer so a re-subscribe doesn't mint a second one.
+  return stripeCustomerId ? { customer: stripeCustomerId } : { customer_email: email || undefined };
+}
+
 
 /**
  * Stripe's tax code for business-use SaaS.
@@ -102,6 +135,11 @@ export async function startCheckoutAction(
   const client = await getClient(user.orgId, clientId);
   if (!client) return { ok: false, error: "Client not found." };
 
+  const existing = await existingBillingCustomer(clientId);
+  if (existing.blocksCheckout) {
+    return { ok: false, error: ALREADY_SUBSCRIBED_OPERATOR };
+  }
+
   // Yearly = 10 months' price (two months free).
   const recurringAmount = intervalPriceCents(planKey, interval);
 
@@ -131,7 +169,7 @@ export async function startCheckoutAction(
           : []),
       ],
       allow_promotion_codes: true,
-      customer_email: client.ownerEmail || undefined,
+      ...checkoutCustomerParams(client.ownerEmail, existing.stripeCustomerId),
       success_url: `${env.APP_URL}/clients/${clientId}?billing=success`,
       cancel_url: `${env.APP_URL}/clients/${clientId}?billing=cancel`,
       metadata: { clientId, plan: planKey, interval },
@@ -200,8 +238,9 @@ export async function startSelfServeCheckoutAction(
   // click could still open a new checkout, and Stripe would happily start a
   // SECOND subscription for the same business.
   const trialState = await getTrialState(clientId);
-  if (trialState.subscribed || trialState.comped) {
-    return { ok: false, error: "You're already on a plan — nothing more to pay. Switch plans from Settings → Your plan." };
+  const existing = await existingBillingCustomer(clientId);
+  if (trialState.subscribed || trialState.comped || existing.blocksCheckout) {
+    return { ok: false, error: ALREADY_SUBSCRIBED };
   }
 
   const recurringAmount = intervalPriceCents(planKey, interval);
@@ -218,7 +257,7 @@ export async function startSelfServeCheckoutAction(
         await recurringLineItem(stripe, planKey, plan.name, interval, recurringAmount),
       ],
       allow_promotion_codes: true,
-      customer_email: client.ownerEmail || undefined,
+      ...checkoutCustomerParams(client.ownerEmail, existing.stripeCustomerId),
       success_url: `${env.APP_URL}/portal/guidelines?billing=success`,
       cancel_url: `${env.APP_URL}/portal/guidelines?billing=cancel`,
       metadata: { clientId, plan: planKey, interval, selfServe: "true" },

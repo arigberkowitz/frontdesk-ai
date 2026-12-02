@@ -176,6 +176,8 @@ export async function sendAppointmentReminders(now: Date = new Date()): Promise<
         const result = await notifier.sendSms({
           to,
           body,
+          // Atomic: a double-fired / overlapping cron can't send this reminder twice.
+          idempotencyKey: `appointment_reminder:${a.id}:${a.startAt.toISOString()}`,
           log: { clientId: client.id, kind: "appointment_reminder", appointmentId: a.id },
         });
         if (result.skipped) {

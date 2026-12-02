@@ -4,6 +4,9 @@ import twilio from "twilio";
 import { env, integrations, webhookUrl } from "./env";
 import { logger } from "./logger";
 import { recordOutboundSms, type OutboundLogContext } from "./data/sms-messages";
+import { claimSmsSend, releaseSmsClaim } from "./data/sms-claims";
+import { listUnsubscribeHeaders, withEmailFooter } from "./email-compliance";
+import { SUPPORT_EMAIL } from "@/config/contact";
 import { getClientSmsNumber } from "./data/sms-numbers";
 import { decideText } from "./texting-policy";
 import { isClientSuspended } from "./operator/suspended-check";
@@ -50,6 +53,13 @@ export interface SmsMessage {
   manual?: boolean;
   /** Internal: a queued text being released at the end of quiet hours. */
   fromQueue?: boolean;
+  /**
+   * Scheduled (cron) texts set this to a key that names exactly this text
+   * ("appointment_reminder:<id>:<startAt>"). The key is claimed atomically in
+   * the database before sending, so two overlapping or retried cron runs can
+   * never both send it: the loser gets `{ skipped: true, duplicate: true }`.
+   */
+  idempotencyKey?: string;
 }
 
 export interface SendResult {
@@ -61,11 +71,18 @@ export interface SendResult {
   queued?: boolean;
   /** Twilio's numeric error code, when it gave us one (e.g. 20003, 21610). */
   code?: number;
+  /** Not sent because another run already claimed this exact text (see `idempotencyKey`). */
+  duplicate?: boolean;
 }
 
 /** Explicit reply-to wins; otherwise SUPPORT_EMAIL when configured; else none. */
 export function emailReplyTo(msg: Pick<EmailMessage, "replyTo">): string | undefined {
   return msg.replyTo || env.SUPPORT_EMAIL || undefined;
+}
+
+/** Where unsubscribe requests go: the configured support address. */
+export function emailUnsubscribeAddress(): string {
+  return env.SUPPORT_EMAIL || SUPPORT_EMAIL;
 }
 
 async function sendEmail(msg: EmailMessage): Promise<SendResult> {
@@ -75,15 +92,30 @@ async function sendEmail(msg: EmailMessage): Promise<SendResult> {
   }
   try {
     const resend = new Resend(env.RESEND_API_KEY);
+    // Every email carries an unsubscribe header and the sender's postal
+    // address (CAN-SPAM). The address comes from BUSINESS_POSTAL_ADDRESS and is
+    // never invented: unset → the footer leaves it out and we say so in the log.
+    const unsubscribeTo = emailUnsubscribeAddress();
+    const postalAddress = env.BUSINESS_POSTAL_ADDRESS;
+    if (!postalAddress) {
+      logger.warn("notifier.email.no_postal_address", {
+        detail: "BUSINESS_POSTAL_ADDRESS is unset: emails go out without a physical address (required for commercial email).",
+      });
+    }
+    const body = withEmailFooter(
+      msg.html ? { html: msg.html, text: msg.text } : { text: msg.text ?? "" },
+      { supportEmail: unsubscribeTo, postalAddress },
+    );
     const base = {
       from: env.RESEND_FROM,
       to: msg.to,
       subject: msg.subject,
+      headers: listUnsubscribeHeaders(unsubscribeTo),
       ...(emailReplyTo(msg) ? { replyTo: emailReplyTo(msg) } : {}),
     };
     const options = msg.html
-      ? { ...base, html: msg.html, text: msg.text }
-      : { ...base, text: msg.text ?? "" };
+      ? { ...base, html: body.html!, text: body.text }
+      : { ...base, text: body.text ?? "" };
     const { data, error } = await resend.emails.send(options);
     if (error) {
       logger.error("notifier.email.failed", { to: msg.to, error: error.message });
@@ -137,6 +169,22 @@ function twilioErrorCode(err: unknown): number | undefined {
 }
 
 async function sendSms(msg: SmsMessage): Promise<SendResult> {
+  const key = msg.idempotencyKey;
+  if (!key) return sendSmsOnce(msg);
+  if (!integrations.twilio()) return sendSmsOnce(msg);
+  if (!(await claimSmsSend(key))) {
+    logger.info("notifier.sms.duplicate_suppressed", { key, clientId: msg.log?.clientId });
+    return { ok: false, skipped: true, duplicate: true, error: "Already sent by another run" };
+  }
+  const result = await sendSmsOnce(msg);
+  // Nothing left (suspended, texting off, provider unavailable): give the claim
+  // back so the next run can try. A real send, a queued text and a Twilio
+  // failure all keep it — retrying those is how duplicates happen.
+  if (result.skipped) await releaseSmsClaim(key);
+  return result;
+}
+
+async function sendSmsOnce(msg: SmsMessage): Promise<SendResult> {
   if (!integrations.twilio()) {
     logger.warn("notifier.sms.skipped", { reason: "Twilio env unset", to: msg.to });
     return { ok: false, skipped: true };

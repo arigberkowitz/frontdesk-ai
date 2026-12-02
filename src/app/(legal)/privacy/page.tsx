@@ -205,7 +205,10 @@ export default function PrivacyPage() {
             FrontDesk&rsquo;s database while the business&rsquo;s account is active, along with
             pointers to call recordings. The recordings themselves are stored in Retell AI&rsquo;s
             storage and are retained according to Retell&rsquo;s retention settings and policy,
-            not ours. Once an account closes or is deleted, FrontDesk&rsquo;s own database copies
+            not ours. Raw vendor webhook payloads are removed from our database after 14 days,
+            and any leftover raw call payload we keep for latency and transcript timings is
+            removed after 30 days; the structured transcript, summary, and recording pointer
+            stay while the account is active. Once an account closes or is deleted, FrontDesk&rsquo;s own database copies
             — including transcripts, leads, appointment history, and recording pointers — are
             deleted by an automated job after a 90-day grace period. That job does not delete the
             recordings held in Retell AI&rsquo;s storage, which remain subject to Retell&rsquo;s

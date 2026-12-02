@@ -7,6 +7,7 @@ import { getCurrentDbUserSafe, userMayEditClient } from "@/lib/auth-guard";
 import { getClient, updateClient } from "@/lib/data/clients";
 import { exchangeCodeForTokens } from "@/lib/google-calendar";
 import { encryptSecret } from "@/lib/crypto";
+import { clearCalendarNeedsReconnect } from "@/lib/calendar-disconnect";
 import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
@@ -67,6 +68,7 @@ export async function GET(req: Request): Promise<Response> {
       // A (re)connect may be a different account: old picks don't carry over.
       calendarBusyIds: null,
     });
+    await clearCalendarNeedsReconnect(clientId);
     // Booking just became possible — republish so the live agent starts
     // offering it (the prompt only promises booking when a calendar is
     // connected). Best-effort: applyClientEdit never throws.
