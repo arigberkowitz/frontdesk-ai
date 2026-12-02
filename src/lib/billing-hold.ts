@@ -24,12 +24,18 @@ export interface BillingHoldFacts {
   trialEndsAt: Date | null;
   /** The business's Stripe subscription status, or null with none. */
   subscriptionStatus: string | null;
+  /**
+   * The unpaid trial used up its minute allowance (setup_flags.trialMinuteCapAt,
+   * trial-minute-cap.ts). Holds the same as an ended trial, whatever day it is.
+   */
+  minuteCapReached?: boolean;
 }
 
 export function onTrialHold(f: BillingHoldFacts, now: Date = new Date()): boolean {
   if (f.status !== "trial") return false; // live / paused / draft are decided elsewhere
   if (f.comped) return false;
   if (f.subscriptionStatus === "active" || f.subscriptionStatus === "trialing") return false;
+  if (f.minuteCapReached) return true;
   // No end date: a trial granted before we stamped one. Never cut those off.
   if (!f.trialEndsAt) return false;
   return f.trialEndsAt.getTime() <= now.getTime();

@@ -138,9 +138,9 @@ async function isOnBillingHold(client: {
   id: string;
   status: string;
   trialEndsAt: Date | null;
-  setupFlags: { comped?: boolean; stripeUnpaidAt?: string } | null;
+  setupFlags: { comped?: boolean; stripeUnpaidAt?: string; trialMinuteCapAt?: string } | null;
 }): Promise<boolean> {
-  if (client.status === "trial" && !client.trialEndsAt) return false;
+  if (client.status === "trial" && !client.trialEndsAt && !client.setupFlags?.trialMinuteCapAt) return false;
   if (client.status !== "trial" && client.status !== "live") return false;
   try {
     const [sub] = await db
@@ -155,6 +155,7 @@ async function isOnBillingHold(client: {
       trialEndsAt: client.trialEndsAt,
       subscriptionStatus: sub?.status ?? null,
       stripeUnpaid: Boolean(client.setupFlags?.stripeUnpaidAt),
+      minuteCapReached: Boolean(client.setupFlags?.trialMinuteCapAt),
     });
   } catch (err) {
     logger.warn("agent.billing_hold_check_failed", {

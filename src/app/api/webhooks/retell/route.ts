@@ -294,6 +294,23 @@ export async function POST(req: Request): Promise<Response> {
       );
     }
 
+    // A free trial pays nothing but every minute costs us. After each ended call
+    // check its running total against the trial allowance; past it the AI drops
+    // to taking messages (trial-minute-cap.ts). After the response, never blocking it.
+    if (event === "call_ended" && client.status === "trial") {
+      const clientId = client.id;
+      after(() =>
+        import("@/lib/trial-minute-cap")
+          .then(({ enforceTrialMinuteCap }) => enforceTrialMinuteCap(clientId))
+          .catch((err) =>
+            logger.warn("webhook.retell.trial_cap_failed", {
+              clientId,
+              error: err instanceof Error ? err.message : String(err),
+            }),
+          ),
+      );
+    }
+
     // Classify only on terminal events (appointments/leads now exist).
     let recap: { kind: RecapKind; problems: string[] } | null = null;
     if ((event === "call_ended" || event === "call_analyzed") && row) {

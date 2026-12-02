@@ -3,6 +3,9 @@ import { runWaitlistHousekeeping } from "@/lib/agents/waitlist-housekeeping";
 import { runTrialHold, runTrialLapse } from "@/lib/trial-lapse";
 import { runTrialReminders } from "@/lib/lifecycle";
 import { authorizeCron } from "@/lib/cron-auth";
+import { liveReleaseDeps, sweepClosedAccountNumbers } from "@/lib/account-close-numbers";
+import { purgeExpiredRateLimits } from "@/lib/rate-limit-shared";
+import { runTrialMinuteCapSweep } from "@/lib/trial-minute-cap";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -30,6 +33,12 @@ export async function GET(req: Request): Promise<Response> {
   const held = await runTrialHold();
   // And the two check-in emails before that point (7 days out, 1 day out).
   const reminders = await runTrialReminders();
+  // Closed accounts must not keep a phone number (it bills every month): finish
+  // any whose release failed at close time, or that closed before releases ran.
+  const closedNumbers = await sweepClosedAccountNumbers(await liveReleaseDeps()).catch(() => ({ released: 0, failed: -1 }));
+  // Backstop for the per-call trial minute cap (trial-minute-cap.ts).
+  const trialCap = await runTrialMinuteCapSweep().catch(() => ({ capped: 0, failed: -1 }));
+  const rateLimitsPurged = await purgeExpiredRateLimits();
   return Response.json({
     ok: true,
     clientsPurged: result.clientsPurged,
@@ -42,5 +51,10 @@ export async function GET(req: Request): Promise<Response> {
     trialHoldFailed: held.failed,
     trialRemindersSent: reminders.sent,
     trialRemindersFailed: reminders.failed,
+    closedAccountNumbersReleased: closedNumbers.released,
+    closedAccountNumbersFailed: closedNumbers.failed,
+    trialMinuteCapped: trialCap.capped,
+    trialMinuteCapFailed: trialCap.failed,
+    rateLimitBucketsPurged: rateLimitsPurged,
   });
 }

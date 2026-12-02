@@ -378,6 +378,12 @@ export const clients = pgTable(
          */
         trialHoldAt?: string;
         /**
+         * An unpaid trial used its minute allowance (TRIAL_MINUTE_CAP,
+         * lib/trial-minute-cap.ts), so its agent now takes messages only —
+         * the same hold as an ended trial. ISO; paying clears it.
+         */
+        trialMinuteCapAt?: string;
+        /**
          * Paused by the trial-lapse job (number released), not by the owner.
          * Paying clears it and turns the receptionist back on; an owner's own
          * pause is never undone by a payment.
@@ -1776,6 +1782,22 @@ export type NewReminder = typeof reminders.$inferInsert;
 export type SmsMessageRow = typeof smsMessages.$inferSelect;
 export type SmsThreadRow = typeof smsThreads.$inferSelect;
 export type CallCallbackRow = typeof callCallbacks.$inferSelect;
+/**
+ * Shared attempt counters for guess-able secrets (staff edit code, trial code,
+ * comp code): lib/rate-limit-shared.ts. One row per throttle key, counted with
+ * an atomic upsert so every serverless instance sees the same number.
+ * Migration: drizzle/manual/0025_rate_limit_buckets.sql.
+ */
+export const rateLimitBuckets = pgTable(
+  "rate_limit_buckets",
+  {
+    key: text("key").primaryKey(),
+    count: integer("count").notNull().default(0),
+    resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("rate_limit_buckets_reset_at_idx").on(t.resetAt)],
+);
+
 export type RebookOfferRow = typeof rebookOffers.$inferSelect;
 export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
 export type NewSmsMessageRow = typeof smsMessages.$inferInsert;

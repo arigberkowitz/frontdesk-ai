@@ -140,13 +140,36 @@ describe("buildCsp (dev)", () => {
 });
 
 describe("cspHeadersFor", () => {
-  it("ships report-only while CSP_ENFORCE is false", () => {
-    // The shipped state of the switch. Flipping CSP_ENFORCE to true is the one
-    // intended change; update this expectation in the same commit.
-    expect(CSP_ENFORCE).toBe(false);
+  it("ENFORCES in production: the real Content-Security-Policy header, not report-only", () => {
+    // The shipped state of the switch. In report-only mode the policy protects
+    // nothing — an injected script still runs — so this must stay true.
+    expect(CSP_ENFORCE).toBe(true);
     const h = cspHeadersFor({ nodeEnv: "production", clerkPublishableKey: LIVE_PK });
-    expect(h.name).toBe(CSP_HEADER_REPORT_ONLY);
+    expect(h.name).toBe(CSP_HEADER_ENFORCE);
+    expect(h.name).not.toBe(CSP_HEADER_REPORT_ONLY);
     expect(h.value).toContain(`'nonce-${h.nonce}'`);
+    expect(h.value).toContain("upgrade-insecure-requests");
+  });
+
+  it("stays report-only under `next dev` (upgrade-insecure-requests would break http://localhost)", () => {
+    const h = cspHeadersFor({ nodeEnv: "development" });
+    expect(h.name).toBe(CSP_HEADER_REPORT_ONLY);
+    expect(h.value).not.toContain("upgrade-insecure-requests");
+  });
+
+  it("enforced policy still lets the app's real third parties through", () => {
+    const h = cspHeadersFor({ nodeEnv: "production", clerkPublishableKey: LIVE_PK });
+    const v = h.value;
+    // Clerk (sign-in), Retell browser test calls, Turnstile iframe, Stripe's hosted pages.
+    expect(directive(v, "connect-src")).toEqual(expect.arrayContaining(["https://clerk.frontdeskai.company", "https://api.retellai.com", "wss://*.livekit.cloud"]));
+    expect(directive(v, "frame-src")).toContain("https://challenges.cloudflare.com");
+    expect(directive(v, "form-action")).toEqual(expect.arrayContaining(["https://checkout.stripe.com", "https://billing.stripe.com"]));
+    // Recordings and voice previews play from Retell's S3 buckets.
+    expect(directive(v, "media-src")).toEqual(
+      expect.arrayContaining(["https://retellai.s3.us-west-2.amazonaws.com", "https://retell-utils-public.s3.us-west-2.amazonaws.com"]),
+    );
+    // And scripts still need the nonce — no unsafe-inline, no host allowlist.
+    expect(directive(v, "script-src")).toEqual(["'self'", `'nonce-${h.nonce}'`, "'strict-dynamic'"]);
   });
 
   it("switches header name and adds upgrade-insecure-requests when enforcing", () => {

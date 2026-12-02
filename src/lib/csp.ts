@@ -23,10 +23,18 @@
 /**
  * THE SWITCH. false = send `Content-Security-Policy-Report-Only` (violations are
  * logged to /api/csp-report, nothing is blocked). true = send
- * `Content-Security-Policy` (the browser blocks violations). Flip this one
- * constant once the logs show no real violations, then merge. Not an env var.
+ * `Content-Security-Policy` (the browser blocks violations). Not an env var.
+ *
+ * ENFORCING. It sat in report-only mode, which protects nothing: an injected
+ * script ran exactly as before. Before flipping it, every origin the app really
+ * talks to was audited (Clerk, Sentry, Retell, LiveKit, Stripe's hosted pages,
+ * Turnstile, Vercel analytics) and the one real gap found was fixed:
+ * call recordings and voice previews play from Retell's S3 buckets, which
+ * `media-src 'self' blob:` would have silenced. Violations still report to
+ * /api/csp-report (one line each in the logs); if one turns out to be a real
+ * feature, widen the specific directive rather than flipping this back.
  */
-export const CSP_ENFORCE = false;
+export const CSP_ENFORCE = true;
 
 export const CSP_REPORT_PATH = "/api/csp-report";
 
@@ -35,6 +43,12 @@ export const CSP_HEADER_REPORT_ONLY = "Content-Security-Policy-Report-Only";
 
 /** Clerk's production frontend API, used only when the publishable key can't be read. */
 const CLERK_FALLBACK_HOST = "clerk.frontdeskai.company";
+
+/** Retell-hosted audio: call recordings and the voice preview clips. */
+export const RETELL_MEDIA_HOSTS = [
+  "https://retellai.s3.us-west-2.amazonaws.com",
+  "https://retell-utils-public.s3.us-west-2.amazonaws.com",
+];
 
 const HOSTNAME = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i;
 
@@ -131,7 +145,10 @@ export function buildCsp(opts: CspOptions): string {
     // 'self': the website chat preview in the portal is our own /widget/frame.
     ["frame-src", ["'self'", "https://challenges.cloudflare.com"]],
     ["worker-src", ["'self'", "blob:"]],
-    ["media-src", ["'self'", "blob:"]],
+    // Call recordings (recording_url) and the voice-picker samples
+    // (preview_audio_url) are played straight from Retell's S3 buckets.
+    // Media can't execute code, so this is a pair of exact hosts, not a wildcard.
+    ["media-src", ["'self'", "blob:", ...RETELL_MEDIA_HOSTS]],
     ["manifest-src", ["'self'"]],
     ["object-src", ["'none'"]],
     ["base-uri", ["'self'"]],
@@ -166,7 +183,9 @@ export function cspHeadersFor(env: {
   sentryDsn?: string;
   enforce?: boolean;
 }): CspHeaders {
-  const enforce = env.enforce ?? CSP_ENFORCE;
+  // `next dev` stays report-only: enforcing adds upgrade-insecure-requests,
+  // which would try to load http://localhost assets over https.
+  const enforce = env.enforce ?? (CSP_ENFORCE && env.nodeEnv !== "development");
   const nonce = generateNonce();
   return {
     nonce,

@@ -8,7 +8,8 @@ import { assertClientAccess, grantEditUnlock } from "@/lib/auth-guard";
 import { hashEditCode, verifyEditCode } from "@/lib/crypto";
 import { assertClientInOrg } from "@/lib/data/clients";
 import { logger } from "@/lib/logger";
-import { clearAttempts, consumeAttempt, formatRetryAfter } from "@/lib/rate-limit";
+import { formatRetryAfter } from "@/lib/rate-limit";
+import { clearSharedAttempts, consumeSharedAttempt } from "@/lib/rate-limit-shared";
 import { type ActionState } from "./types";
 
 /** Staff enters the admin's code → 12h editing unlock (signed cookie). */
@@ -24,9 +25,10 @@ export async function unlockEditingAction(
 
   // The edit code is short and hand-typed, so an unlocked-out staff account
   // could otherwise just loop this action until it guesses. Throttle per
-  // user+client (see rate-limit.ts for the honest limits of this).
+  // user+client, counted in Postgres (rate-limit-shared.ts) so the limit holds
+  // across every serverless instance, not per warm one.
   const throttleKey = `editcode:${clientId}:${user.id}`;
-  const gate = consumeAttempt(throttleKey);
+  const gate = await consumeSharedAttempt(throttleKey);
   if (!gate.ok) {
     logger.warn("editlock.throttled", { clientId, userId: user.id });
     return {
@@ -47,7 +49,7 @@ export async function unlockEditingAction(
     return { ok: false, error: "That code isn't right — check with your admin." };
   }
 
-  clearAttempts(throttleKey);
+  await clearSharedAttempts(throttleKey);
   await grantEditUnlock(clientId, user.id);
   revalidatePath("/portal", "layout");
   return { ok: true, message: "Editing unlocked for 12 hours." };
