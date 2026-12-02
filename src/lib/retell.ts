@@ -1,4 +1,5 @@
 import "server-only";
+import { agentRecordingSettings } from "@/lib/recording-policy";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import Retell from "retell-sdk";
 import { env, integrations } from "./env";
@@ -459,6 +460,8 @@ export interface ProvisionAgentInput {
   generalPrompt: string;
   /** First line the agent speaks (Retell LLM begin_message). */
   beginMessage?: string | null;
+  /** The business's "this call may be recorded" notice switch; off → Retell stores no recordings. */
+  recordingNoticeOn?: boolean;
   /** Human teammate's number for the transfer (Retell transfer_call tool). */
   escalationNumber?: string | null;
   /** When the agent may connect a caller to a person. */
@@ -622,6 +625,8 @@ export async function provisionAgentForClient(
     ...agentSpeechSettings(input.languages),
     // Includes the dead-air settings (END_CALL_AFTER_SILENCE_MS).
     ...agentConversationSettings(input.timezone),
+    // No recording notice → no stored recordings (see agentRecordingSettings).
+    ...agentRecordingSettings(input.recordingNoticeOn),
   };
   let agentId = input.existingAgentId ?? null;
   if (agentId) {

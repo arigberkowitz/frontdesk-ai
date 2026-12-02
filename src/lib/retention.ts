@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { clients, webhookEvents } from "@/db/schema";
 import { audit } from "@/lib/data/audit";
 import { logger } from "@/lib/logger";
+import { purgeOldSmsClaims } from "@/lib/data/sms-claims";
 
 /**
  * Retention purge — the last privacy-policy promise that was only words.
@@ -112,6 +113,9 @@ export async function runRetention(now = new Date()): Promise<RetentionResult> {
     .set({ payload: null })
     .where(and(lt(webhookEvents.createdAt, cutoff), isNotNull(webhookEvents.payload)))
     .returning({ id: webhookEvents.id });
+
+  // Sweep 3: scheduled-text claims only need to outlive the cron windows.
+  await purgeOldSmsClaims();
 
   const result: RetentionResult = {
     clientsPurged: purgeable.length,

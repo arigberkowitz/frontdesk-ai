@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { appointments, leads, type CallOutcome, type NewCall } from "@/db/schema";
 import { extractCallInsights } from "@/lib/agents/extract";
 import { verifyRetellSignature } from "@/lib/retell";
+import { stripRecording } from "@/lib/recording-policy";
 import { getClientByRetellAgentId } from "@/lib/data/clients";
 import { upsertCallByRetellId } from "@/lib/data/calls";
 import { analyzeCall } from "@/lib/call-health";
@@ -246,14 +247,17 @@ export async function POST(req: Request): Promise<Response> {
       startAt,
       endAt: call.end_timestamp ? new Date(call.end_timestamp) : null,
       durationSec: call.duration_ms ? Math.round(call.duration_ms / 1000) : null,
-      recordingUrl: call.recording_url ?? null,
+      // A business with the recording notice off hasn't told callers they're
+      // recorded, so we keep no audio link either (the agent is also told not
+      // to store recordings: agentRecordingSettings).
+      recordingUrl: client.recordingDisclosureEnabled === false ? null : (call.recording_url ?? null),
       transcript: call.transcript ?? null,
       summary: analysis.call_summary ?? null,
       sentiment: mapSentiment(analysis.user_sentiment),
       retellCostCents:
         call.call_cost?.combined_cost != null ? Math.round(call.call_cost.combined_cost) : null,
       isAfterHours: isAfterHours(startAt, client.timezone, client.businessHours),
-      rawPayload: payload,
+      rawPayload: client.recordingDisclosureEnabled === false ? stripRecording(payload) : payload,
     };
 
     // A number the owner blocked is normally turned away before the AI answers

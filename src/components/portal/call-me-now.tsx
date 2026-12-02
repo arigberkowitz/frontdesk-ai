@@ -16,8 +16,9 @@ import { formatPhone } from "@/lib/format";
  * your phone for.
  *
  * The number defaults to the alert phone from Settings, so for most owners
- * it's one press. Anyone can retype it: the person pressing the button is
- * the person who gets rung, and the server caps it at a few per ten minutes.
+ * it's one press. The server only rings numbers the business has on file
+ * (alert phone, alert contacts, staff) — never an arbitrary number — and caps
+ * it at a few per ten minutes.
  */
 export function CallMeNow({
   clientId,

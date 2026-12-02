@@ -46,6 +46,24 @@ export const CAPPED_TEXT_KINDS: readonly string[] = [
   "recovery_no_show",
 ];
 
+/**
+ * The texts sent under the "follow-up texts" consent: win-back, review requests
+ * and recall. The wording callers agree to (text-consent-asks.ts), the privacy
+ * policy and the SMS consent page all promise "no more than a couple of texts a
+ * month". Sending more than the consent promised makes the consent
+ * unenforceable, so this is a hard cap per person per business.
+ */
+export const MARKETING_TEXT_KINDS: readonly string[] = ["winback", "review_request", "recall"];
+/** "A couple a month" = 2. */
+export const MAX_MARKETING_TEXTS_PER_WINDOW = 2;
+/** Rolling window the cap is counted over. */
+export const MARKETING_WINDOW_DAYS = 30;
+
+/** True once this person has had the promised number of follow-up texts in the window. */
+export function atMarketingCap(textsInWindow: number): boolean {
+  return textsInWindow >= MAX_MARKETING_TEXTS_PER_WINDOW;
+}
+
 export const OPT_OUT_EN = "Reply STOP to opt out.";
 export const OPT_OUT_ES = "Responda STOP para no recibir más mensajes.";
 
@@ -79,6 +97,16 @@ export function localMonthKey(now: Date, timeZone: string | null | undefined): s
   }
 }
 
+/** "2026-11-30" in the business's time zone: the key for "once a day". */
+export function localDayKey(now: Date, timeZone: string | null | undefined): string {
+  const fmt = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  try {
+    return fmt(timeZone || "America/Los_Angeles");
+  } catch {
+    return fmt("America/Los_Angeles");
+  }
+}
+
 /** Last ten digits: how every phone comparison here is made. */
 export function phoneKey(phone: string | null | undefined): string | null {
   const d = (phone ?? "").replace(/\D/g, "");
@@ -92,6 +120,7 @@ export type SkipReason =
   | "spam"
   | "no_consent"
   | "recently_texted"
+  | "monthly_cap"
   | "daily_cap";
 
 export interface RecipientFacts {
@@ -105,6 +134,12 @@ export interface RecipientFacts {
   lastCappedTextAt: Date | null;
   /** Revenue texts this business sent in the last 24 hours. */
   sentTodayByClient: number;
+  /**
+   * Follow-up (win-back / review / recall) texts this business sent this person
+   * in the last 30 days. Set only when the text being decided IS one of those
+   * kinds; omitted/0 for other kinds, which the monthly cap doesn't govern.
+   */
+  marketingTexts30d?: number;
 }
 
 /**
@@ -122,6 +157,7 @@ export function recipientSkipReason(f: RecipientFacts, now: Date): SkipReason | 
     const days = (now.getTime() - f.lastCappedTextAt.getTime()) / 86_400_000;
     if (days < MIN_DAYS_BETWEEN_REVENUE_TEXTS) return "recently_texted";
   }
+  if (atMarketingCap(f.marketingTexts30d ?? 0)) return "monthly_cap";
   if (f.sentTodayByClient >= MAX_REVENUE_TEXTS_PER_CLIENT_PER_DAY) return "daily_cap";
   return null;
 }

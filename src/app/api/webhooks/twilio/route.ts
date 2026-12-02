@@ -17,6 +17,7 @@ import { getCustomerLanguage } from "@/lib/data/customer-languages";
 import { logger } from "@/lib/logger";
 import { pushConfigured, pushToClient } from "@/lib/push";
 import { textPushPayload } from "@/lib/push-payloads";
+import { isPlainLanguageOptOut } from "@/lib/optout-phrases";
 
 export const runtime = "nodejs";
 // AI text replies run after the response (next/server `after`) and may make a
@@ -123,6 +124,12 @@ export function optOutKeyword(body: string): string {
   // like "stop all" collapse to their first word, which is the intent anyway.
   const [first, second] = words;
   if (first === "stop" && second === "all") return "stopall";
+  // Plain-language revocation ("please stop texting me", "basta", "no más
+  // mensajes"): the FCC's 2025 rule counts any reasonable request. Checked
+  // after the exact carrier keywords (so those keep their own label) but before
+  // the first-word fallback — "please" / "no" / "dejen" are not keywords, and
+  // "start" followed by "don't text me" is an opt-out, the safe direction.
+  if (!STOP_WORDS.has(first) && isPlainLanguageOptOut(body)) return "stop";
   return first;
 }
 

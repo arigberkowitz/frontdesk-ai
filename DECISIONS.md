@@ -1182,3 +1182,29 @@ pending): Google stays `calendar.events` + `calendar.freebusy`, Microsoft stays
   approve the number. It flips by itself when SMS_ENABLED is on. The static one-pager PDF carries
   the same footnote and must be re-rendered (`sales/render-onepager.sh`) without it when texting
   goes live.
+
+## Texts & legal hardening (audit t296u)
+
+- **Plain-language opt-outs count** (`src/lib/optout-phrases.ts`, used by `optOutKeyword` in the Twilio
+  webhook). FCC 2025: revocation by any reasonable means. English ("please stop texting me", "don't text
+  me", "take me off your list", "opt out", …) and Spanish ("basta", "detener", "no más mensajes", "dejen de
+  escribir", "dar de baja", …). Deliberately not opt-outs: appointment chatter ("I'll stop by", "quiero
+  cancelar mi cita", "don't text me before 9am"). The carrier keywords (incl. a bare "cancel") behave as before.
+- **AI voice calls honour the same do-not-contact lists** (`src/lib/voice-call-gate.ts`): STOP/plain-language
+  opt-outs and the business's blocked numbers, on both the automatic callback and the manual "AI calls them"
+  button. There is no National DNC registry integration. "Call my phone" only dials a number the business has on
+  file (alert phone, alert contacts, staff) and opens with the AI + recording disclosure.
+- **Scheduled texts can't double-send.** `notifier.sendSms({ idempotencyKey })` claims a row in
+  `sms_send_claims` (atomic `INSERT … ON CONFLICT DO NOTHING`) before sending; the SMS queue flush claims each
+  row `queued → sending` first. Fail-open if the table isn't migrated (`drizzle/manual/0025_sms_send_claims.sql`).
+  Quote follow-ups, morning-unbooked, daily briefing, rebooking offers and call recaps already had their own claims.
+- **Waitlist offers respect 9 AM–8 PM local**; outside it nobody is texted and nobody's offer count is spent.
+- **"A couple a month" is a hard cap**: at most 2 follow-up texts (win-back + review request + recall combined) per
+  person per business per rolling 30 days (`MARKETING_TEXT_KINDS`, `MAX_MARKETING_TEXTS_PER_WINDOW`).
+- **Recording notice off → no stored recordings.** The Retell agent gets `data_storage_setting:
+  "basic_attributes_only"` (on every provision/sync, including paused agents); notice on → `"everything"`.
+  Retell has no per-agent "record off" switch. Our webhook still gets the transcript and analysis, but the
+  recording URL is dropped from the call row for those businesses. Re-run "Update all agents now" after deploy.
+- **Emails carry `List-Unsubscribe` (mailto) and the postal address** from `BUSINESS_POSTAL_ADDRESS`. No address
+  is ever invented; unset = the footer omits it and a warning is logged. No `List-Unsubscribe-Post`: that needs an
+  https one-click endpoint plus an email suppression list, which doesn't exist yet.

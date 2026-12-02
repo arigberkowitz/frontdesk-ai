@@ -15,6 +15,7 @@ import { isOptedOut } from "@/lib/data/sms-optouts";
 import { getConsentedPhones, isConsented } from "@/lib/data/sms-consents";
 import { clientsAlreadyRun, mapLimit, outOfBudget } from "./util";
 import { notifier } from "@/lib/notifier";
+import { localDayKey } from "@/lib/revenue-texts";
 import { logger } from "@/lib/logger";
 
 /**
@@ -216,6 +217,8 @@ export async function recoverClient(client: Client): Promise<RecoveryResult> {
       const result = await notifier.sendSms({
         to: t.to,
         body: t.body,
+        // One nudge per lead / no-show per local day, claimed atomically.
+        idempotencyKey: `recovery_${t.kind}:${t.leadId ?? t.appointmentId}:${localDayKey(new Date(), client.timezone)}`,
         log: {
           clientId: client.id,
           kind: t.kind === "lead" ? "recovery_lead" : "recovery_no_show",

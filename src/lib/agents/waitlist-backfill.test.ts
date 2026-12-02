@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Waitlist offer texts only go to numbers with stored waitlist consent. */
 
-const now = new Date("2026-10-05T12:00:00Z");
+// 11:00 AM in New York: inside the 9 AM–8 PM texting window.
+const now = new Date("2026-10-05T15:00:00Z");
 const opening = {
   startAt: new Date("2026-10-06T15:00:00Z"),
   endAt: new Date("2026-10-06T15:30:00Z"),
@@ -77,5 +78,34 @@ describe("waitlist offers require stored consent", () => {
     consented = new Set();
     expect(await offerFreedSlot(client, opening, now)).toBe(0);
     expect(sent).toEqual([]);
+  });
+});
+
+describe("waitlist offers respect business-local quiet hours", () => {
+  beforeEach(() => {
+    sent.length = 0;
+    consented = new Set(["14155550100", "14155550101"]);
+  });
+
+  it("never texts at 11pm local (a late cancellation)", async () => {
+    const elevenPm = new Date("2026-10-06T03:00:00Z"); // 11:00 PM EDT
+    expect(await offerFreedSlot(client, opening, elevenPm)).toBe(0);
+    expect(sent).toEqual([]);
+  });
+
+  it("never texts before 9am local", async () => {
+    const sixAm = new Date("2026-10-05T10:00:00Z"); // 6:00 AM EDT
+    expect(await offerFreedSlot(client, opening, sixAm)).toBe(0);
+    expect(sent).toEqual([]);
+  });
+
+  it("uses the business's zone, not the server's: 11pm UTC is mid-afternoon in LA", async () => {
+    const la = { ...client, timezone: "America/Los_Angeles" } as typeof client;
+    const afternoon = new Date("2026-10-05T22:00:00Z"); // 3:00 PM PDT
+    expect(await offerFreedSlot(la, opening, afternoon)).toBe(2);
+  });
+
+  it("still texts inside the window", async () => {
+    expect(await offerFreedSlot(client, opening, now)).toBe(2);
   });
 });
