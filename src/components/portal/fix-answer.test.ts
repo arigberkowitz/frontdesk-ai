@@ -37,6 +37,7 @@ describe("light theme only", () => {
   it("the new UI uses no dark: variants", () => {
     for (const f of [
       "src/components/portal/fix-answer.tsx",
+      "src/components/portal/trades-cards.tsx",
       "src/components/roi-calculator.tsx",
       "src/app/calculator/page.tsx",
     ]) {

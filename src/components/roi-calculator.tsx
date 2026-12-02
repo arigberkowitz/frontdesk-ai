@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useMemo, useState } from "react";
+import Link from "next/link";
 import { CheckCircle2, Mail, PhoneMissed } from "lucide-react";
 import { emailCalculatorBreakdownAction } from "@/lib/actions/calculator";
 import { initialActionState } from "@/lib/actions/types";
@@ -234,7 +235,11 @@ export function RoiCalculator({ guarantee }: { guarantee: string | null }) {
               {state.fieldErrors?.email ? <p className="text-xs text-red-600">{state.fieldErrors.email[0]}</p> : null}
               {state.error ? <p className="text-xs text-red-600">{state.error}</p> : null}
               <p className="text-xs text-slate-500">
-                We&apos;ll email this once and may follow up about FrontDesk AI. No spam; unsubscribe anytime.
+                We&apos;ll email this once and may follow up about FrontDesk AI. No spam; unsubscribe anytime. See our{" "}
+                <Link href="/privacy" className="underline underline-offset-2 hover:text-slate-900">
+                  Privacy Policy
+                </Link>
+                .
               </p>
             </form>
           )}

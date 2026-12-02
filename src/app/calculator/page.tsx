@@ -81,6 +81,9 @@ export default function CalculatorPage() {
             <Link href="/privacy" className="hover:text-slate-900">
               Privacy
             </Link>
+            <Link href="/sms-consent" className="hover:text-slate-900">
+              SMS consent
+            </Link>
             <Link href="/contact" className="hover:text-slate-900">
               Contact
             </Link>

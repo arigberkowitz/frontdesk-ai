@@ -89,7 +89,7 @@ export function FixAnswer({
           placeholder="e.g. Do you offer weekend appointments?"
         />
         {state.fieldErrors?.question ? (
-          <p className="text-xs text-red-600">{state.fieldErrors.question[0]}</p>
+          <p className="text-xs text-destructive">{state.fieldErrors.question[0]}</p>
         ) : null}
       </div>
       <div className="space-y-1">
@@ -105,7 +105,7 @@ export function FixAnswer({
           placeholder="Type what your AI should say."
         />
         {state.fieldErrors?.answer ? (
-          <p className="text-xs text-red-600">{state.fieldErrors.answer[0]}</p>
+          <p className="text-xs text-destructive">{state.fieldErrors.answer[0]}</p>
         ) : null}
       </div>
       <div className="flex items-center gap-2">

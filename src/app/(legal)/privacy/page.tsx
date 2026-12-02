@@ -73,8 +73,14 @@ export default function PrivacyPage() {
             This policy explains how FrontDesk AI (Ari Berkowitz d/b/a FrontDesk AI — &ldquo;we&rdquo;,
             &ldquo;us&rdquo;) handles personal information when businesses use our AI phone
             receptionist (the &ldquo;Service&rdquo;) and when people call a business that uses it.
-            It covers two groups: <strong>customers</strong> (the businesses with accounts) and{" "}
-            <strong>callers</strong> (people who phone those businesses).
+            It covers <strong>customers</strong> (the businesses with accounts),{" "}
+            <strong>callers</strong> (people who phone those businesses), and{" "}
+            <strong>website visitors</strong> — including anyone who emails themselves a breakdown
+            from our{" "}
+            <a href="/calculator" className="text-foreground underline underline-offset-2">
+              missed-call calculator
+            </a>
+            .
           </p>
         </Section>
 
@@ -99,6 +105,14 @@ export default function PrivacyPage() {
             few conversion events such as starting sign-up or clicking a plan. These
             do not include names, email addresses, or phone numbers.
           </p>
+          <p>
+            <strong>From the missed-call calculator:</strong> if you ask us to email the
+            breakdown, we collect the email address you enter and the numbers you typed
+            in (how many calls you miss in a typical week, what a new customer is worth,
+            how many callers become customers, and the share you think an AI receptionist
+            might recover), along with the monthly and yearly totals we compute from them.
+            We do not require an account, a phone number, or a payment method for this.
+          </p>
         </Section>
 
         <Section title="3. How we use it">
@@ -108,8 +122,10 @@ export default function PrivacyPage() {
             to process call content — generating transcripts and summaries, classifying what the
             caller wanted, grading how well the AI receptionist performed, and drafting suggested
             improvements and follow-up messages <strong>that a human at the business reviews and
-            approves</strong>. We do not sell personal information, and we do not use call content
-            to advertise to callers.
+            approves</strong>. If you asked us to email a calculator breakdown, we use your email
+            and those numbers to send you that breakdown, and we may follow up about FrontDesk AI;
+            you can unsubscribe from those emails at any time. We do not sell personal information,
+            and we do not use call content to advertise to callers.
           </p>
         </Section>
 
@@ -172,6 +188,11 @@ export default function PrivacyPage() {
               Only if you said yes to that separate, optional question; a yes to booking texts
               never covers them.
             </li>
+            <li>
+              <strong>One-time link texts:</strong> a single text with a booking, photo-upload,
+              intake-form, or website link you asked for during the call. Sent only after you said
+              yes to that text; that yes never covers reminders, follow-ups, or any other message.
+            </li>
           </ul>
           <p>
             We (FrontDesk AI) never use your number for our own marketing, we do not sell it, and we
@@ -214,7 +235,10 @@ export default function PrivacyPage() {
             recordings held in Retell AI&rsquo;s storage, which remain subject to Retell&rsquo;s
             retention policy. Businesses can delete individual records (leads, knowledge, and so
             on) from their dashboard at any time; deleted records are removed from active systems
-            promptly and from backups on a rolling basis.
+            promptly and from backups on a rolling basis. Calculator email requests are stored in
+            our records so we can send the breakdown and follow up; they are not tied to a
+            business account and are not removed by the 90-day account-closure job. Contact us if
+            you want a calculator request deleted, and we will remove it.
           </p>
         </Section>
 
