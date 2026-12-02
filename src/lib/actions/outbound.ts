@@ -11,7 +11,7 @@ import { outboundAgent, placeCallErrorMessage } from "@/lib/retell-outbound";
 import { withRequiredDisclosure } from "@/lib/prompt";
 import { planAccessFor, UPGRADE_MESSAGES } from "@/lib/plan-access";
 import { withinTextingHours } from "@/lib/appointment-messages";
-import { integrations } from "@/lib/env";
+import { env, integrations } from "@/lib/env";
 import { toE164, formatPhone } from "@/lib/format";
 import { logger } from "@/lib/logger";
 import { type ActionState } from "./types";
@@ -38,6 +38,16 @@ export async function callLeadWithAiAction(
   const guard = await requireClientEditor(clientId);
   if (!guard.ok) return { ok: false, error: guard.error };
   await assertClientInOrg(guard.user.orgId, clientId);
+
+  // Platform kill switch for outbound AI voice. aiCallbackAllowed() also
+  // requires the business's automatic missed-call callback switch, which this
+  // button must not: an owner can ring one lead back without turning on
+  // automatic callbacks for every missed call. SMS consent is also not a
+  // gate here — hasSmsConsent covers texts, and the SMS follow-up path
+  // already tells the owner to call instead when that consent is missing.
+  if (!env.MISSED_CALL_AI_CALLBACKS) {
+    return { ok: false, error: "AI phone call-backs aren't available yet." };
+  }
 
   if (!integrations.retell()) {
     return { ok: false, error: "Calling isn't connected yet." };

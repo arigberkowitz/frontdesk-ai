@@ -185,6 +185,7 @@ export function LeadFollowup({
   customerName,
   service,
   timing,
+  aiCallbacksAvailable,
 }: {
   clientId: string;
   leadId: string;
@@ -197,6 +198,8 @@ export function LeadFollowup({
   /** What they asked for and when — used by the confirm template. */
   service?: string | null;
   timing?: string | null;
+  /** Platform switch (MISSED_CALL_AI_CALLBACKS=on). Hidden when off. */
+  aiCallbacksAvailable: boolean;
 }) {
   const [composing, setComposing] = useState(false);
   const hasPhone = Boolean(phone && phone.trim());
@@ -246,7 +249,9 @@ export function LeadFollowup({
             an app that isn't installed, and never placed a call anywhere. Two
             honest options instead: the AI rings them, or you take the number
             and ring them yourself. */}
-        <AiCallButton clientId={clientId} leadId={leadId} disabled={!hasPhone} />
+        {aiCallbacksAvailable ? (
+          <AiCallButton clientId={clientId} leadId={leadId} disabled={!hasPhone} />
+        ) : null}
         <Button
           type="button"
           variant="ghost"

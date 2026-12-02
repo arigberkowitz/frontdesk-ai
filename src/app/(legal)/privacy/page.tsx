@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   alternates: { canonical: `${env.APP_URL.replace(/\/$/, "")}/privacy` },
 };
 
-const UPDATED = "November 27, 2026";
+const UPDATED = "December 2, 2026";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -131,7 +131,8 @@ export default function PrivacyPage() {
             hosting (Neon, Vercel), and calendar scheduling (Google Calendar, Microsoft Outlook or Cal.com, when the
             business connects them). Each acts as our subcontractor in support of delivering the
             Service, is bound by its own data protection commitments, and may not use the data for
-            its own marketing.
+            its own marketing. Call recordings are stored in Retell AI&rsquo;s storage and are
+            governed by Retell&rsquo;s retention settings and policy.
           </p>
           <p>
             <strong>
@@ -200,12 +201,17 @@ export default function PrivacyPage() {
 
         <Section title="7. Retention">
           <p>
-            We keep call recordings, transcripts, and business data while the business&rsquo;s
-            account is active. Once an account closes or is deleted, its remaining records —
-            including call transcripts, leads, and appointment history — are deleted by an
-            automated job after a 90-day grace period. Businesses can delete individual records
-            (leads, knowledge, and so on) from their dashboard at any time; deleted records are
-            removed from active systems promptly and from backups on a rolling basis.
+            We keep transcripts, leads, appointment history, and other business data in
+            FrontDesk&rsquo;s database while the business&rsquo;s account is active, along with
+            pointers to call recordings. The recordings themselves are stored in Retell AI&rsquo;s
+            storage and are retained according to Retell&rsquo;s retention settings and policy,
+            not ours. Once an account closes or is deleted, FrontDesk&rsquo;s own database copies
+            — including transcripts, leads, appointment history, and recording pointers — are
+            deleted by an automated job after a 90-day grace period. That job does not delete the
+            recordings held in Retell AI&rsquo;s storage, which remain subject to Retell&rsquo;s
+            retention policy. Businesses can delete individual records (leads, knowledge, and so
+            on) from their dashboard at any time; deleted records are removed from active systems
+            promptly and from backups on a rolling basis.
           </p>
         </Section>
 
