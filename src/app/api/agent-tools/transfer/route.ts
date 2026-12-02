@@ -35,8 +35,8 @@ export async function POST(req: Request): Promise<Response> {
     return takeMessage("closed");
   }
 
-  const to = client.escalationNumber?.trim();
-  if (!to) return takeMessage("no_number");
-
-  return Response.json({ transfer_to: to, message: "One moment while I connect you to someone." });
+  // A custom function tool cannot actually move a call — it only returns
+  // text to the model. If we ever reach here with a number, still refuse
+  // rather than say "connecting you" and leave the caller in dead air.
+  return takeMessage(client.escalationNumber?.trim() ? "custom_tool_cannot_transfer" : "no_number");
 }
