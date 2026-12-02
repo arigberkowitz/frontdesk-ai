@@ -27,6 +27,7 @@ vi.mock("@/lib/crypto", () => ({
 }));
 vi.mock("@/lib/google-calendar", () => ({ revokeGoogleToken: (t: string) => revokeGoogleToken(t) }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/calendar-disconnect", () => ({ clearCalendarNeedsReconnect: vi.fn(async () => {}) }));
 
 const { disconnectCalendarAction } = await import("./calendar");
 const disconnect = () => {

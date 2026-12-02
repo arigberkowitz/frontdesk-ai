@@ -10,9 +10,12 @@ export const maxDuration = 300;
 /**
  * The day-before reminder sweep.
  *
- * Runs mid-morning UTC so it lands inside working hours across the US; each
- * client is then checked against its own local clock before anyone is texted,
- * because a reminder that arrives at 4am is worse than no reminder.
+ * Registered at 16:00, 17:00, 18:00 and 19:00 UTC (see REMINDER_CRON_UTC_HOURS)
+ * so every US time zone — Pacific, Mountain, Central, Eastern, Alaska, and
+ * Hawaii — gets a run at or after 9am local in both winter and summer. Each
+ * client is checked against its own local clock before anyone is texted,
+ * because a reminder that arrives at 4am is worse than no reminder. Sending
+ * the same appointment twice is prevented by textsAlreadySent.
  */
 export async function GET(req: Request): Promise<Response> {
   const denied = authorizeCron(req, "appointment-reminders");

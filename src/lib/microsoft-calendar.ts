@@ -1,5 +1,6 @@
 import "server-only";
 import { env, integrations } from "./env";
+import { CalendarAuthRevokedError, tokenBodyIsRevoked } from "./calendar-auth";
 
 /**
  * Microsoft 365 / Outlook calendar integration: OAuth connect + busy times +
@@ -58,7 +59,11 @@ async function tokenRequest(body: URLSearchParams): Promise<{
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
   });
-  if (!res.ok) throw new Error(`Microsoft token request failed: ${res.status} ${await res.text()}`);
+  if (!res.ok) {
+    const body = await res.text();
+    if (tokenBodyIsRevoked(body)) throw new CalendarAuthRevokedError("microsoft", res.status, "invalid_grant");
+    throw new Error(`Microsoft token request failed: ${res.status} ${body}`);
+  }
   return (await res.json()) as { access_token: string; refresh_token?: string; id_token?: string };
 }
 

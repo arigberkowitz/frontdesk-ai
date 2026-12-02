@@ -33,6 +33,7 @@ vi.mock("@/lib/google-calendar", () => ({ exchangeCodeForTokens: (c: string) => 
 vi.mock("@/lib/crypto", () => ({ encryptSecret: (s: string) => `enc(${s})` }));
 vi.mock("@/lib/agent-publish", () => ({ applyClientEdit: (...a: unknown[]) => applyClientEdit(...a) }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/calendar-disconnect", () => ({ clearCalendarNeedsReconnect: vi.fn(async () => {}) }));
 
 const { GET } = await import("./route");
 const hit = async (state: string, code = "code-1") =>
