@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { isPurgeable, retentionCutoff, RETENTION_DAYS } from "@/lib/retention";
+import {
+  isPurgeable,
+  retentionCutoff,
+  webhookPayloadCutoff,
+  callRawPayloadCutoff,
+  RETENTION_DAYS,
+  WEBHOOK_PAYLOAD_RETENTION_DAYS,
+  CALL_RAW_PAYLOAD_RETENTION_DAYS,
+} from "@/lib/retention";
 
 const NOW = new Date("2026-08-14T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -37,5 +45,16 @@ describe("isPurgeable", () => {
 describe("retentionCutoff", () => {
   it("is exactly the promised window", () => {
     expect(NOW.getTime() - retentionCutoff(NOW).getTime()).toBe(RETENTION_DAYS * DAY);
+  });
+});
+
+describe("raw payload cutoffs", () => {
+  it("clears webhook blobs after 14 days and call raw payloads after 30, not 90", () => {
+    expect(WEBHOOK_PAYLOAD_RETENTION_DAYS).toBe(14);
+    expect(CALL_RAW_PAYLOAD_RETENTION_DAYS).toBe(30);
+    expect(NOW.getTime() - webhookPayloadCutoff(NOW).getTime()).toBe(WEBHOOK_PAYLOAD_RETENTION_DAYS * DAY);
+    expect(NOW.getTime() - callRawPayloadCutoff(NOW).getTime()).toBe(CALL_RAW_PAYLOAD_RETENTION_DAYS * DAY);
+    expect(webhookPayloadCutoff(NOW).getTime()).toBeGreaterThan(retentionCutoff(NOW).getTime());
+    expect(callRawPayloadCutoff(NOW).getTime()).toBeGreaterThan(retentionCutoff(NOW).getTime());
   });
 });

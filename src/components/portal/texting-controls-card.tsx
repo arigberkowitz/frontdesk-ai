@@ -56,7 +56,11 @@ export function TextingControlsCard({
                   : "Off: nothing is texted automatically. No confirmations, reminders, missed-call or follow-up texts, and the AI won't reply to customers' texts. Messages you send yourself still go out."}
               </p>
             </div>
-            <Switch id="texting-enabled" name="textingEnabled" checked={on} onCheckedChange={setOn} disabled={disabled} />
+            {/* Bound hidden field: the Switch is a button and does not submit
+                with the form. Without this, Save always stored "off" as missing,
+                or a stale unnamed control could keep sending "on". */}
+            <input type="hidden" name="textingEnabled" value={on ? "on" : "off"} />
+            <Switch id="texting-enabled" checked={on} onCheckedChange={setOn} disabled={disabled} />
           </div>
 
           <div className="space-y-2 rounded-lg border p-3">

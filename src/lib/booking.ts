@@ -359,6 +359,24 @@ function logSkippedCalendar(provider: string, clientId: string | undefined) {
     logger.warn("booking.busy_calendar_skipped", { provider, clientId, calendarId, reason });
 }
 
+async function noteCalendarAuthFailure(
+  clientId: string | undefined,
+  provider: "google" | "microsoft",
+  err: unknown,
+): Promise<void> {
+  if (!clientId) return;
+  const { isCalendarAuthRevoked } = await import("./calendar-auth");
+  if (!isCalendarAuthRevoked(err)) return;
+  const { reportCalendarAuthFailure } = await import("./calendar-disconnect");
+  await reportCalendarAuthFailure(clientId, err, provider).catch((notifyErr) =>
+    logger.error("booking.calendar_disconnect_report_failed", {
+      clientId,
+      provider,
+      error: notifyErr instanceof Error ? notifyErr.message : String(notifyErr),
+    }),
+  );
+}
+
 /**
  * Per-business Google Calendar. The OAuth connect flow + API calls are wired up
  * once a Google OAuth app is configured (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).
@@ -418,13 +436,22 @@ class GoogleCalendarBookingProvider implements BookingProvider {
     return freeBusyMany(token, this.busyIds(), startIso, endIso, logSkippedCalendar(this.name, this.config.clientId));
   }
 
+  private async token(): Promise<string> {
+    try {
+      return await getAccessToken(this.config.refreshToken);
+    } catch (err) {
+      await noteCalendarAuthFailure(this.config.clientId, "google", err);
+      throw err;
+    }
+  }
+
   async busyBetween(startIso: string, endIso: string) {
-    const token = await getAccessToken(this.config.refreshToken);
+    const token = await this.token();
     return this.busy(token, startIso, endIso);
   }
 
   async getAvailability(query: AvailabilityQuery): Promise<TimeSlot[]> {
-    const token = await getAccessToken(this.config.refreshToken);
+    const token = await this.token();
     const busy = await this.busy(token, query.rangeStart, query.rangeEnd);
     return computeFreeSlots({
       extraBusy: query.extraBusy,
@@ -443,7 +470,7 @@ class GoogleCalendarBookingProvider implements BookingProvider {
   }
 
   async createBooking(input: CreateBookingInput): Promise<BookingResult> {
-    const token = await getAccessToken(this.config.refreshToken);
+    const token = await this.token();
     const start = new Date(input.startAt);
     const end = new Date(start.getTime() + input.durationMin * 60_000);
     const { id, meetingUrl } = await insertEvent(token, this.config.calendarId, {
@@ -465,7 +492,7 @@ class GoogleCalendarBookingProvider implements BookingProvider {
   }
 
   async moveBooking(externalBookingId: string, input: MoveBookingInput): Promise<void> {
-    const token = await getAccessToken(this.config.refreshToken);
+    const token = await this.token();
     const start = new Date(input.startAt);
     const end = new Date(start.getTime() + input.durationMin * 60_000);
     await patchEventTime(token, this.config.calendarId, externalBookingId, {
@@ -476,7 +503,7 @@ class GoogleCalendarBookingProvider implements BookingProvider {
   }
 
   async cancelBooking(externalBookingId: string): Promise<void> {
-    const token = await getAccessToken(this.config.refreshToken);
+    const token = await this.token();
     await deleteEvent(token, this.config.calendarId, externalBookingId);
   }
 }
@@ -505,17 +532,22 @@ class MicrosoftBookingProvider implements BookingProvider {
   }
 
   private async token(): Promise<string> {
-    const { getMsTokens } = await import("./microsoft-calendar");
-    const { accessToken, rotatedRefreshToken } = await getMsTokens(this.config.refreshToken);
-    if (rotatedRefreshToken && this.config.onTokenRotate) {
-      // Best-effort: a failed persist must not fail the caller's booking.
-      await this.config.onTokenRotate(rotatedRefreshToken).catch((err) =>
-        logger.warn("booking.microsoft.token_rotate_persist_failed", {
-          error: err instanceof Error ? err.message : String(err),
-        }),
-      );
+    try {
+      const { getMsTokens } = await import("./microsoft-calendar");
+      const { accessToken, rotatedRefreshToken } = await getMsTokens(this.config.refreshToken);
+      if (rotatedRefreshToken && this.config.onTokenRotate) {
+        // Best-effort: a failed persist must not fail the caller's booking.
+        await this.config.onTokenRotate(rotatedRefreshToken).catch((err) =>
+          logger.warn("booking.microsoft.token_rotate_persist_failed", {
+            error: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      }
+      return accessToken;
+    } catch (err) {
+      await noteCalendarAuthFailure(this.config.clientId, "microsoft", err);
+      throw err;
     }
-    return accessToken;
   }
 
   async busyBetween(startIso: string, endIso: string) {

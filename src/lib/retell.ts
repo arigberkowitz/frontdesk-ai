@@ -1,4 +1,5 @@
 import "server-only";
+import { agentRecordingSettings } from "@/lib/recording-policy";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import Retell from "retell-sdk";
 import { env, integrations } from "./env";
@@ -143,27 +144,43 @@ export function agentToolUrl(appUrl: string, path: string, clientId: string): st
 const TRANSFER_RING_MS = 18_000;
 
 /**
- * Cold transfer, deliberately.
+ * Warm transfer with human (voicemail) detection, and no spoken handoff.
  *
- * We used to use `warm_transfer`, where the AI dials the teammate, speaks a
- * handoff summary, and then bridges the two legs. It is the nicer idea and it
- * does not work reliably: the bridge step fails intermittently even when a
- * human answers, and when the destination is classified as voicemail the agent
- * can go permanently silent while the caller listens to hold music. Both
- * failures are open, acknowledged bugs at Retell, and both happened on real
- * calls here — one caller was merged into a voicemail greeting, and the next
- * one got "Connecting you…", a teammate saying "Hello?", and then a dead line.
+ * Cold transfer cannot tell a person from a voicemail box: once the box
+ * answers, the caller is bridged in and left there. Warm transfer's human
+ * detection (`opt_out_human_detection: false`) is what fails the transfer
+ * back to the AI when it hears a greeting or an answering machine, so we can
+ * apologize and take a message instead.
  *
- * Cold transfer is the boring path that works: dial, ring for a bounded time,
- * connect. `sip_invite` (rather than `sip_refer`) keeps Retell in the middle,
- * which is what makes the ring timeout — and therefore the fallback to taking a
- * message — possible at all.
+ * We deliberately omit the spoken handoff (`private_handoff_option` /
+ * `public_handoff_option` set to null). The earlier warm-transfer failures
+ * here were at the bridge-after-speech step: a teammate said "Hello?" and the
+ * line died, or the agent went silent on hold music after a voicemail
+ * classification. Detect, then bridge, with no monologue in between.
+ *
+ * `ringtone` hold music is so the caller is never in dead air while we ring
+ * and listen. The ring / detection window stays under typical mobile
+ * voicemail pickup (25–30s).
  */
-const COLD_TRANSFER = {
-  type: "cold_transfer" as const,
-  cold_transfer_mode: "sip_invite" as const,
+const TRANSFER_OPTION = {
+  type: "warm_transfer" as const,
+  opt_out_human_detection: false,
+  agent_detection_timeout_ms: TRANSFER_RING_MS,
   transfer_ring_duration_ms: TRANSFER_RING_MS,
-} as const;
+  on_hold_music: "ringtone" as const,
+  // Retell's API accepts `null` here to disable the spoken handoff. The
+  // published TypeScript types only allow omit-or-object, so we assert.
+  private_handoff_option: null,
+  public_handoff_option: null,
+} as const as unknown as {
+  type: "warm_transfer";
+  opt_out_human_detection: false;
+  agent_detection_timeout_ms: number;
+  transfer_ring_duration_ms: number;
+  on_hold_music: "ringtone";
+  private_handoff_option: undefined;
+  public_handoff_option: undefined;
+};
 
 /** What the model reads at the moment it decides whether to put someone through. */
 function transferToolDescription(
@@ -408,7 +425,7 @@ export function buildAgentTools(
           name: AGENT_TOOL_NAMES.transferToHuman,
           description: transferToolDescription(handoffMode, openHoursNote),
           transfer_destination: { type: "predefined" as const, number: transferTo },
-          transfer_option: COLD_TRANSFER,
+          transfer_option: TRANSFER_OPTION,
           speak_during_execution: true,
           execution_message_description:
             "Briefly tell the caller you're connecting them to a teammate.",
@@ -419,8 +436,10 @@ export function buildAgentTools(
           url: agentToolUrl(appUrl, "transfer", clientId),
           headers: agentToolHeaders(clientId),
           description:
-            "Ask whether this caller may be put through to a person. It will answer no — use the reply it gives you and take a message instead.",
-          speak_during_execution: true,
+            "Ask whether this caller may be put through to a person. It will answer no — use the reply it gives you and take a message instead. Never tell the caller you are connecting them: a transfer is not possible.",
+          // A spoken "connecting you" here is a lie: this tool cannot move a
+          // call, and the caller would then sit in dead air.
+          speak_during_execution: false,
           parameters: { type: "object" as const, properties: {}, required: [] },
         },
     ...(emergencyTo
@@ -431,7 +450,7 @@ export function buildAgentTools(
             description:
               "Connect a caller with a genuine emergency (flooding, burst pipe, no heat, no power, a safety problem) to the on-call person. Works at any hour, even when the business is closed. Never use it for routine requests, and never before the caller has been told to call 911 when anyone is in danger (gas smell, fire, trouble breathing, injury).",
             transfer_destination: { type: "predefined" as const, number: emergencyTo },
-            transfer_option: COLD_TRANSFER,
+            transfer_option: TRANSFER_OPTION,
             speak_during_execution: true,
             execution_message_description:
               "Briefly tell the caller you're connecting them to the on-call person now.",
@@ -459,6 +478,8 @@ export interface ProvisionAgentInput {
   generalPrompt: string;
   /** First line the agent speaks (Retell LLM begin_message). */
   beginMessage?: string | null;
+  /** The business's "this call may be recorded" notice switch; off → Retell stores no recordings. */
+  recordingNoticeOn?: boolean;
   /** Human teammate's number for the transfer (Retell transfer_call tool). */
   escalationNumber?: string | null;
   /** When the agent may connect a caller to a person. */
@@ -622,6 +643,8 @@ export async function provisionAgentForClient(
     ...agentSpeechSettings(input.languages),
     // Includes the dead-air settings (END_CALL_AFTER_SILENCE_MS).
     ...agentConversationSettings(input.timezone),
+    // No recording notice → no stored recordings (see agentRecordingSettings).
+    ...agentRecordingSettings(input.recordingNoticeOn),
   };
   let agentId = input.existingAgentId ?? null;
   if (agentId) {

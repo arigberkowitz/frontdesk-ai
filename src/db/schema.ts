@@ -444,6 +444,13 @@ export const clients = pgTable(
          */
         winback?: { enabled?: boolean; months?: number; template?: string | null; lastRunMonth?: string | null };
         /**
+         * ISO time we learned the connected calendar's OAuth grant is dead
+         * (invalid_grant / revoked). Cleared on reconnect or disconnect.
+         * Dedupe state for owner + operator alerts so a busy day of calls
+         * does not spam. No migration: jsonb flag only.
+         */
+        calendarNeedsReconnectAt?: string | null;
+        /**
          * Hours after a visit ends before the review request goes out (Pro;
          * lib/review-requests.ts REVIEW_DELAY_OPTIONS). Unset = 2. The switch
          * and link stay in clients.review_requests_enabled / review_url.
@@ -1566,6 +1573,22 @@ export const callKnowledgeGaps = pgTable(
     index("call_knowledge_gaps_client_created_idx").on(t.clientId, t.createdAt),
   ],
 );
+
+/**
+ * Send claims: the database-level "this exact text has already been taken"
+ * ledger for scheduled SMS. Vercel crons are at-least-once and the cron
+ * schedules overlap (a retry, two schedules, a slow run still going when the
+ * next fires), and every sender used to read "has this been sent?" and then
+ * send — so two runs both saw "no" and both texted. A row here is inserted
+ * with ON CONFLICT DO NOTHING *before* the send; only the run whose insert
+ * succeeds may send. Its own table, written fail-open, so the code can ship
+ * before the migration. (drizzle/manual/0025_sms_send_claims.sql)
+ */
+export const smsSendClaims = pgTable("sms_send_claims", {
+  /** e.g. "appointment_reminder:<appointmentId>:<startAt>" */
+  key: text("key").primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /** QA supervisor output: per-call grade + flags feeding the operator review
  *  queue and the nightly improvement loop. */

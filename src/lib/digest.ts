@@ -68,7 +68,12 @@ export async function sendDigests(
       const body = `📊 ${client.name} — ${label}: ${s.calls} calls answered, ${s.bookings} booked, ${s.leads} leads, ${s.afterHours} after-hours saves. Revenue from appointments held: ${formatCurrencyCents(
         s.estRevenueCents,
       )}.`;
-      const result = await notifier.sendSms({ to, body });
+      const result = await notifier.sendSms({
+        to,
+        body,
+        // One digest per business per period per day, claimed atomically.
+        idempotencyKey: `digest_${period}:${client.id}:${new Date().toISOString().slice(0, 10)}`,
+      });
       await db.insert(notifications).values({
         clientId: client.id,
         type: period === "daily" ? "digest_daily" : "digest_weekly",

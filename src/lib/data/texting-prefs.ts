@@ -51,6 +51,22 @@ export async function dueSms(now: Date, limit = 200) {
   });
 }
 
+/**
+ * Atomically take one queued text for sending: queued → sending. Only the
+ * caller whose UPDATE matched a still-queued row gets true, so two overlapping
+ * flushes (hourly crons, a retry) can never both send the same held text.
+ * A crash between claim and send leaves the row in "sending" — at-most-once,
+ * never twice.
+ */
+export async function claimQueuedSms(id: string): Promise<boolean> {
+  const rows = await db
+    .update(smsQueue)
+    .set({ status: "sending", updatedAt: new Date() })
+    .where(and(eq(smsQueue.id, id), eq(smsQueue.status, "queued")))
+    .returning({ id: smsQueue.id });
+  return rows.length > 0;
+}
+
 export async function markSms(id: string, status: "sent" | "failed" | "dropped", result: string | null): Promise<void> {
   await db.update(smsQueue).set({ status, result, updatedAt: new Date() }).where(eq(smsQueue.id, id));
 }
